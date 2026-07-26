@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:controls="clr-namespace:CritterWars.Views.Controls"
+        xmlns:vm="clr-namespace:CritterWars.ViewModels"
+        x:Class="CritterWars.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="CritterWars"
+        Width="1000"
+        Height="700"
+        mc:Ignorable="d">
+
+    <Grid RowDefinitions="Auto,*" Margin="12">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <TextBlock VerticalAlignment="Center" FontSize="18" FontWeight="Bold" Text="CritterWars" />
+            <TextBlock VerticalAlignment="Center" Text="{Binding Arena.Columns, StringFormat='Spalten: {0}'}" />
+            <TextBlock VerticalAlignment="Center" Text="{Binding Arena.Rows, StringFormat='Reihen: {0}'}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" BorderBrush="#606570" BorderThickness="1" CornerRadius="4">
+            <controls:ArenaView Arena="{Binding Arena}" Creatures="{Binding Creatures}" Items="{Binding Items}" MinWidth="400" MinHeight="300"/>
+        </Border>
+    </Grid>
+</Window>

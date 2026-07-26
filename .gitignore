@@ -1,0 +1,99 @@
+# Build-Ergebnisse
+bin/
+obj/
+out/
+build/
+[Bb]uild[Ll]og.*
+
+# Benutzerabhängige Dateien
+*.user
+*.userosscache
+*.suo
+*.sln.docstates
+*.userprefs
+
+# IDE-spezifisch
+.vscode/
+.vs/
+.idea/
+
+# Paketverwaltung
+*.nupkg
+*.snupkg
+*.nuspec
+.packages/
+packages/
+*.lock.json
+
+# Logs & temporäre Dateien
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.DS_Store
+Thumbs.db
+
+# Test-Ergebnisse
+TestResults/
+*.coverage
+*.coveragexml
+*.testsettings
+*.trx
+
+# Veröffentlichte Artefakte
+publish/
+*.publish.xml
+
+# ReSharper & Rider
+_ReSharper*/
+*.DotSettings.user
+
+# Sonstige Tools
+*.dbmdl
+*.bak
+*.cache
+*.orig
+
+# Symbolpakete
+*.pdb
+
+# Lokale Konfigurationen
+appsettings.Development.json
+secrets.json
+
+# JetBrains Rider, Visual Studio, VS Code spezielle Projektdateien
+.idea/
+*.code-workspace
+
+# Linux & macOS generische Artefakte
+*.dSYM/
+*.AppleDouble
+.nfs*
+
+# Backup-Dateien
+*~
+*.old
+*.backup
+# ---- C# / .NET build outputs ----
+[Bb]in/
+[Oo]bj/
+**/bin/
+**/obj/
+[Dd]ebug/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]uild/
+# ---- IDE specific ----
+# ---- Test/coverage/logs ----
+coverage/
+# ---- NuGet ----
+**/packages/*
+!**/packages/build/
+!**/packages/repositories.config
+# ---- Misc ----
