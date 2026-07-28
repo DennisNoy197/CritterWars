@@ -5,32 +5,26 @@ namespace CritterWars.Models
 {
     public sealed class Simulation
     {
-        private readonly EnergyItemSpawner _itemSpawner;
-        private readonly Collision _collision;
-
         public Simulation(Arena arena, IList<Creature> creatures, int seed)
         {
             Arena = arena ?? throw new ArgumentNullException(nameof(arena));
             Creatures = creatures ?? throw new ArgumentNullException(nameof(creatures));
-Items = [];
+            Items = [];
             _itemSpawner = new EnergyItemSpawner(seed);
-            _collision = new Collision { Creatures = creatures, Walls = arena.CreateObstacles() };
+            _collision = new Collision { Creatures = creatures, Items = Items, Walls = arena.CreateObstacles() };
         }
 
-        // public Simulation(Arena arena, IList<Creature> creatures, IList<Item> items, int seed)
-        // {
-        //     Arena = arena ?? throw new ArgumentNullException(nameof(arena));
-        //     Creatures = creatures ?? throw new ArgumentNullException(nameof(creatures));
-        //     Items = items ?? throw new ArgumentNullException(nameof(items));
-        //     _itemSpawner = new EnergyItemSpawner(seed);
-        //     _collision = new Collision { Creatures = creatures, Items = items, Walls = arena.CreateObstacles() };
-        // }        
+
+        private readonly EnergyItemSpawner _itemSpawner;
+        private readonly Collision _collision;
+
 
         public Arena Arena { get; }
         public IList<Creature> Creatures { get; }
         public IList<Item> Items { get; }
         public EnergyItemSpawner ItemSpawner => _itemSpawner;
         public Collision Collision => _collision;
+
 
         public void CreateInitialItems(int count)
         {

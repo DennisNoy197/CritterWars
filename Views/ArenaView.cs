@@ -10,17 +10,6 @@ namespace CritterWars.Views.Controls;
 
 public sealed class ArenaView : Control
 {
-    public static readonly StyledProperty<Arena?> ArenaProperty = AvaloniaProperty.Register<ArenaView, Arena?>(nameof(Arena));
-
-    public static readonly StyledProperty<IReadOnlyList<Creature>?> CreaturesProperty = AvaloniaProperty.Register<ArenaView, IReadOnlyList<Creature>?>(nameof(Creatures));
-    public static readonly StyledProperty<IReadOnlyList<Item>?> ItemsProperty = AvaloniaProperty.Register<ArenaView, IReadOnlyList<Item>?>(nameof(Items));
-
-    public IReadOnlyList<Item>? Items
-    {
-        get => GetValue(ItemsProperty);
-        set => SetValue(ItemsProperty, value);
-    }
-    private readonly ArenaRenderer _renderer = new();
     static ArenaView()
     {
         // Ändert sich die Arena oder die Listenreferenz,
@@ -36,6 +25,21 @@ public sealed class ArenaView : Control
         Focusable = true;
     }
 
+
+
+    public static readonly StyledProperty<Arena?> ArenaProperty = AvaloniaProperty.Register<ArenaView, Arena?>(nameof(Arena));
+    public static readonly StyledProperty<IReadOnlyList<Creature>?> CreaturesProperty = AvaloniaProperty.Register<ArenaView, IReadOnlyList<Creature>?>(nameof(Creatures));
+    public static readonly StyledProperty<IReadOnlyList<Item>?> ItemsProperty = AvaloniaProperty.Register<ArenaView, IReadOnlyList<Item>?>(nameof(Items));
+    private readonly ArenaRenderer _renderer = new();
+
+
+
+    public IReadOnlyList<Item>? Items
+    {
+        get => GetValue(ItemsProperty);
+        set => SetValue(ItemsProperty, value);
+    }
+    
     public Arena? Arena
     {
         get => GetValue(ArenaProperty);
