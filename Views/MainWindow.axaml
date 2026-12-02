@@ -1,19 +1,64 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:controls="clr-namespace:CritterWars.Views.Controls"
-        xmlns:vm="clr-namespace:CritterWars.ViewModels"
-        x:Class="CritterWars.Views.MainWindow"
-        x:DataType="vm:MainWindowViewModel"
-        Title="CritterWars"
-        Width="1000"
-        Height="700"
-        mc:Ignorable="d">
-
-    <Grid RowDefinitions="Auto,*" Margin="12">
-        <Border Grid.Row="1" BorderBrush="#606570" BorderThickness="1" CornerRadius="4">
-           <controls:ArenaView x:Name="ArenaControl" Arena="{Binding Arena}" Creatures="{Binding Creatures}" Items="{Binding Items}" MinWidth="400" MinHeight="300"/>
-        </Border>
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:CritterWars.Views.Controls" x:Class="CritterWars.Views.MainWindow"
+        Title="CritterWars" Width="1280" Height="820" MinWidth="860" MinHeight="600"
+        Background="#141B1D" Foreground="#E8EEE7" RequestedThemeVariant="Dark">
+  <Window.Styles>
+    <Style Selector="Button"><Setter Property="Margin" Value="0,2,4,2"/><Setter Property="Padding" Value="9,5"/></Style>
+    <Style Selector="ComboBox"><Setter Property="MinWidth" Value="105"/><Setter Property="Margin" Value="0,2,6,2"/></Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,14,0,4"/><Setter Property="Foreground" Value="#A7D5B6"/></Style>
+    <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="10">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+        <TextBlock Text="CritterWars" FontSize="26" FontWeight="Bold"/>
+        <TextBlock Name="ClockLabel" VerticalAlignment="Center" Foreground="#B6C7BB"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal">
+        <Button Name="PauseButton" Content="Pause"/><Button Name="StepButton" Content="Einzelschritt"/>
+        <Button Name="RestartButton" Content="Neustart"/><Button Name="SeedButton" Content="Neue Karte"/>
+        <Button Name="SettingsButton" Content="Parameter"/>
+      </StackPanel>
     </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,340" ColumnSpacing="16">
+      <Grid RowDefinitions="*,Auto" RowSpacing="6">
+        <Border Background="#101718" CornerRadius="6" ClipToBounds="True"><c:ArenaView Name="ArenaControl"/></Border>
+        <WrapPanel Grid.Row="1" Name="SourceLegend"/>
+      </Grid>
+      <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,9,10">
+          <TextBlock Classes="section" Text="Skorpion"/>
+          <WrapPanel><ComboBox Name="AnimalSelect"/><ComboBox Name="ControlSelect"/></WrapPanel>
+          <TextBlock Name="BodyLabel"/><ProgressBar Name="EnergyBar" Height="5" Margin="0,5" Foreground="#CBB965"/>
+          <TextBlock Name="BagLabel" Foreground="#B6C7BB"/>
+          <TextBlock Classes="section" Text="Geruchssinn"/>
+          <TextBlock Name="SmellLabel"/>
+          <TextBlock Classes="section" Text="Quellen in Greifreichweite"/>
+          <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Sammel- und Lagermenge" VerticalAlignment="Center"/><NumericUpDown Name="Quantity" Minimum="0.1" Maximum="64" Increment="1" Value="2" Width="95" FormatString="0.##"/></StackPanel>
+          <TextBlock Name="EmptyReachLabel" Text="Keine Quelle in Greifreichweite." Foreground="#B6C7BB"/>
+          <StackPanel Name="ReachRows" Spacing="3"/>
+          <TextBlock Classes="section" Text="Inventar und Lager"/>
+          <ComboBox Name="StockSelect" PlaceholderText="Kein Vorrat verfügbar"/>
+          <WrapPanel Name="HarvestButtons"><Button Name="EatButton" Tag="eat" Content="Essen"/></WrapPanel>
+          <TextBlock Name="MealLabel" Foreground="#B6C7BB"/>
+          <TextBlock Name="SourceLabel" Foreground="#B6C7BB"/>
+          <TextBlock Classes="section" Text="Werkstatt und Bau"/>
+          <WrapPanel><ComboBox Name="TemplateSelect"/><ComboBox Name="RecipeSelect"/><ComboBox Name="SlotSelect" MinWidth="68"/></WrapPanel>
+          <TextBlock Name="RecipeLabel"/><TextBlock Name="PlaceLabel" Foreground="#A7D5B6"/>
+          <WrapPanel Name="BuildButtons"/>
+          <ProgressBar Name="WorkBar" Height="5" Margin="0,6" Maximum="1"/>
+          <TextBlock Name="StatusLabel"/>
+          <TextBlock Classes="section" Text="Greifer und Stachel"/>
+          <WrapPanel Name="ToolButtons"/>
+          <Expander Header="Aktoren testen"><StackPanel>
+            <ComboBox Name="AxisSelect"/><TextBlock Text="J / K halten für − / +, L wechselt die Standgruppe."/>
+            <TextBlock Name="JointLabel"/>
+          </StackPanel></Expander>
+          <CheckBox Name="Overlay" Content="Kontakte und Belastung"/>
+          <TextBlock Name="MetricsLabel" Foreground="#B6C7BB"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+    <TextBlock Grid.Row="2" Foreground="#B6C7BB" Text="W/S oder ↑/↓ laufen · A/D oder ←/→ drehen · Tab wechselt Tier · Klick wählt Bauziel · Leertaste Pause · Esc bricht ab · Norden ↑"/>
+  </Grid>
 </Window>

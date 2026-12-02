@@ -1,167 +1,116 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Avalonia;
 using Avalonia.Media;
 using CritterWars.Models;
-
-using AColor = Avalonia.Media.Color;
-using APoint = Avalonia.Point;
-using ARect = Avalonia.Rect;
 
 namespace CritterWars.Rendering;
 
 public sealed class ArenaRenderer
 {
-    private static readonly IBrush BackgroundBrush = new SolidColorBrush(AColor.FromRgb(18, 20, 24));
-    private static readonly IBrush FloorBrush = new SolidColorBrush(AColor.FromRgb(45, 64, 52));
-    private static readonly IBrush WallBrush = new SolidColorBrush(AColor.FromRgb(72, 76, 86));
-    private static readonly IBrush TeamBlueBrush = new SolidColorBrush(AColor.FromRgb(45, 145, 230));
-    private static readonly IBrush TeamRedBrush = new SolidColorBrush(AColor.FromRgb(225, 65, 65));
-    private static readonly IBrush TeamGreenBrush = new SolidColorBrush(AColor.FromRgb(70, 190, 105));
-    private static readonly IBrush TeamYellowBrush = new SolidColorBrush(AColor.FromRgb(235, 190, 55));
-    private static readonly IBrush EnergyBrush = new SolidColorBrush(AColor.FromRgb(255, 215, 55));
-    private static readonly Pen GridPen = new(new SolidColorBrush(AColor.FromArgb(65, 255, 255, 255)), 1.0);
-    private static readonly Pen ItemOutlinePen = new(new SolidColorBrush(AColor.FromRgb(80, 55, 5)), 2.0);
-    private static readonly Pen CreatureOutlinePen = new( new SolidColorBrush(AColor.FromRgb(15, 15, 18)), 2.0);
-
-    public void Render(DrawingContext context, Arena arena, IReadOnlyList<Creature> creatures, IReadOnlyList<Item> items, ARect viewport)
+    private readonly Dictionary<string, IBrush> colors = [];
+    private IBrush Brush(string hex)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(arena);
-        ArgumentNullException.ThrowIfNull(creatures);
-        ArgumentNullException.ThrowIfNull(items);
-
-        // Gesamten Zeichenbereich löschen.
-        context.DrawRectangle(BackgroundBrush, null, viewport);
-
-        if ( viewport.Width <= 0 || viewport.Height <= 0 || arena.Columns <= 0 || arena.Rows <= 0)return;
-
-        ArenaTransform transform = CalculateTransform( arena, viewport);
-
-        DrawTiles(context, arena, transform);
-        DrawItems(context, items, transform);
-        DrawCreatures(context, arena, creatures, transform);
+        if (!colors.TryGetValue(hex, out var brush)) colors.Add(hex, brush = new SolidColorBrush(Color.Parse(hex)));
+        return brush;
     }
-
-    private static ArenaTransform CalculateTransform(Arena arena, ARect viewport)
+    private static (double Scale, Point Origin) Transform(Arena a, Rect r)
     {
-        double worldWidth = arena.Columns * arena.TileSize;
-        double worldHeight = arena.Rows * arena.TileSize;
-
-        double horizontalScale = viewport.Width / worldWidth;
-        double verticalScale = viewport.Height / worldHeight;
-
-        // Das Seitenverhältnis der Arena bleibt erhalten.
-        double scale = Math.Min(horizontalScale, verticalScale);
-
-        double renderedWidth = worldWidth * scale;
-        double renderedHeight = worldHeight * scale;
-
-        // Arena mittig im Control positionieren.
-        double offsetX = viewport.X + (viewport.Width - renderedWidth) / 2.0;
-        double offsetY = viewport.Y + (viewport.Height - renderedHeight) / 2.0;
-
-        return new ArenaTransform( Scale: scale, OffsetX: offsetX, OffsetY: offsetY);
+        double s = Math.Min(r.Width / a.WorldWidth, r.Height / a.WorldHeight);
+        return (s, new((r.Width - a.WorldWidth * s) / 2, (r.Height - a.WorldHeight * s) / 2));
     }
-
-    private static void DrawTiles( DrawingContext context, Arena arena, ArenaTransform transform)
+    public Point MapPoint(Arena a, Rect r, Point point)
     {
-        double renderedTileSize = arena.TileSize * transform.Scale;
-
-        for (int row = 0; row < arena.Rows; row++)
+        var (s, o) = Transform(a, r); return new((point.X - o.X) / s, (point.Y - o.Y) / s);
+    }
+    public void Render(DrawingContext ctx, Simulation world, Rect viewport, int selected, int target, string template, Placement? preview, bool overlay)
+    {
+        var arena = world.Arena; var (s, o) = Transform(arena, viewport);
+        if (s <= 0) return;
+        Point P(double x, double y) => new(o.X + x * s, o.Y + y * s);
+        Rect Box(Box3 b, double shift = 0) => new(P(b.At.X, b.At.Y - shift), new Size(b.W * s, b.D * s));
+        Pen Pen(string color, double width = 1) => new(Brush(color), width);
+        void Line(string col, double x, double y, double u, double v, double width = 1) => ctx.DrawLine(Pen(col, width), P(x, y), P(u, v));
+        void Text(string value, Point at, string col, double size) => ctx.DrawText(new FormattedText(value, CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, Typeface.Default, size, Brush(col)), at);
+        ctx.DrawRectangle(Brush("#283631"), null, new Rect(o, new Size(arena.WorldWidth * s, arena.WorldHeight * s)));
+        for (int x = 0; x <= arena.Columns; x++) Line("#39483E", x, 0, x, arena.Rows);
+        for (int y = 0; y <= arena.Rows; y++) Line("#39483E", 0, y, arena.Columns, y);
+        foreach (var d in world.Depots)
         {
-            for (int column = 0; column < arena.Columns; column++)
+            ctx.DrawRectangle(Brush("#374842"), Pen("#8CADA3"), Box(d.Area));
+            Text("L" + (d.Id + 1), Box(d.Area).TopLeft, "#CCE0D5", Math.Max(9, s * .4));
+        }
+        var animal = world.Animals[selected];
+        double radiusSquared = animal.Reach * animal.Reach - animal.Height * animal.Height;
+        if (radiusSquared > 0)
+        {
+            double radius = Math.Sqrt(radiusSquared) * s;
+            ctx.DrawEllipse(Brush("#126ACBD2"), Pen("#829EDDD8"), P(animal.Position.X, animal.Position.Y), radius, radius);
+        }
+        foreach (var source in world.Sources.Where(v => v.Quantity > 0))
+        {
+            var p = P(source.Position.X, source.Position.Y);
+            if (world.Config.Materials.TryGetValue(source.Kind, out var m))
             {
-                double x = transform.OffsetX + column * renderedTileSize;
-
-                double y = transform.OffsetY + row * renderedTileSize;
-
-                var tileRectangle = new ARect( x, y, renderedTileSize, renderedTileSize);
-
-                IBrush brush = arena.IsWalkable(column, row) ? FloorBrush : WallBrush;
-
-                context.DrawRectangle( brush, GridPen, tileRectangle);
+                ctx.DrawRectangle(Brush(m.Color), Pen("#222C28"), new Rect(p.X - .26 * s, p.Y - .22 * s, .52 * s, .44 * s), 3, 3);
+                ctx.DrawLine(Pen("#DFD5BD"), p, new(p.X + .19 * s, p.Y - .14 * s));
             }
+            else ctx.DrawEllipse(Brush(world.Config.Foods[source.Kind].Color), Pen("#202B23"), p, s * .21, s * .21);
         }
-    }
-
-
-    private static void DrawItems(DrawingContext context, IReadOnlyList<Item> items, ArenaTransform transform)
-    {
-        foreach (Item item in items)
+        foreach (var b in world.Structure.Blocks.Values.OrderBy(b => b.Box.Top).ThenBy(b => b.Id))
         {
-            APoint center = WorldToScreen(item.Position.X, item.Position.Y, transform);
-            double radius = item.Radius * transform.Scale;
-            context.DrawEllipse(EnergyBrush, ItemOutlinePen, center, radius, radius);
+            string color = world.Config.Materials[b.Product.Ingredients.Keys.First()].Color;
+            double shift = Math.Min(.38, b.Box.Top * .09);
+            ctx.DrawRectangle(Brush("#161D1D"), null, Box(b.Box));
+            var face = Box(b.Box, shift);
+            ctx.DrawRectangle(b.Open ? Brush("#39483E") : Brush(color), Pen(b.Id == target ? "#FFFFFF" : overlay && b.Stress > b.Product.Strength * .6 ? "#FB5E51" : "#192021", b.Id == target ? 3 : 1), face);
+            string label = b.Product.Template switch { "door" => b.Open ? "↔" : "T", "roof" => "D", _ => "" };
+            Text(label + b.Box.Top, face.TopLeft, "#172220", Math.Max(9, s * .42));
         }
-    }
-
-    private static void DrawCreatures(DrawingContext context, Arena arena, IReadOnlyList<Creature> creatures, ArenaTransform transform)
-    {
-        foreach (Creature creature in creatures)
+        if (overlay)
+            foreach (var f in world.Structure.Bonds) ctx.DrawEllipse(Brush("#76DCEC"), null, P(f.Center.X, f.Center.Y), 3, 3);
+        foreach (var a in world.Animals)
         {
-            DrawCreature(context, arena, creature, transform);
+            double x = a.Position.X, y = a.Position.Y, angle = a.Heading, size = a.Profile.Size;
+            Point Relative(double front, double side) => P(x + size * (Math.Cos(angle) * front - Math.Sin(angle) * side),
+                y + size * (Math.Sin(angle) * front + Math.Cos(angle) * side));
+            var team = a.Id == 0 ? "#6ACBD2" : "#EB9A75";
+            for (int side = -1; side <= 1; side += 2)
+                for (int i = -1; i <= 1; i++)
+                {
+                    bool stance = (side == -1 ? i != 0 : i == 0) == (a.Stand == 0);
+                    int group = stance ? a.Stand : 1 - a.Stand;
+                    double phase = a.FootReach[group] + (stance ? 0 : .19 * Math.Sin(a.Swing * Math.PI));
+                    var knee = Relative(i * .33 + phase, side * .56);
+                    var pen = Pen(stance ? team : "#738A82", Math.Max(1, s * .075));
+                    ctx.DrawLine(pen, Relative(i * .22, side * .14), knee);
+                    ctx.DrawLine(pen, knee, Relative(i * .48 + phase, side * .73));
+                }
+            ctx.DrawEllipse(Brush(team), Pen("#19342F", 2), P(x, y), s * a.Radius, s * a.Radius);
+            for (int tool = 0; tool < 3; tool++)
+            {
+                var tip = a.ToolPoint(tool); var end = P(tip.X, tip.Y);
+                var joint = Relative(tool == 2 ? -.8 : .53, tool == 2 ? -.28 : tool == 0 ? -.64 : .64);
+                var pen = Pen(tool == 2 ? "#D6C67E" : team, Math.Max(1, s * .085));
+                ctx.DrawLine(pen, Relative(tool == 2 ? -.23 : .14, 0), joint); ctx.DrawLine(pen, joint, end);
+                if (tool != 2)
+                {
+                    double opening = (1 - a.Joints[tool * 3 + 2]) * .11 + .04;
+                    ctx.DrawLine(pen, end, new(end.X + s * .19 * Math.Cos(angle + .4), end.Y + s * .19 * Math.Sin(angle + .4) - s * opening));
+                    ctx.DrawLine(pen, end, new(end.X + s * .19 * Math.Cos(angle - .4), end.Y + s * .19 * Math.Sin(angle - .4) + s * opening));
+                }
+                if (a.Held != null && a.Grip == tool) ctx.DrawRectangle(Brush("#CFA87F"), pen, new Rect(end, new Size(.45 * s, .25 * s)));
+            }
+            if (selected == a.Id) ctx.DrawEllipse(null, Pen("#F0EDC3"), P(x, y), s * (a.Radius + .18), s * (a.Radius + .18));
         }
+        var anchor = world.AnchorFor(world.Animals[selected], template);
+        ctx.DrawRectangle(null, Pen("#F5D26E", 2), Box(anchor.Box));
+        if (preview is { Valid: true }) ctx.DrawRectangle(Brush("#444DDCA6"), Pen("#79F3C3", 2), Box(preview.Box, .13));
+        foreach (var (source, _) in world.SourcesInReach(animal))
+            Text("#" + source.Id, P(source.Position.X + .3, source.Position.Y - .55), "#F1F6ED", Math.Clamp(s * .42, 11, 16));
+        Text("↑ N", P(.3, .2), "#C7DACF", 14);
     }
-
-    private static void DrawCreature(DrawingContext context, Arena arena, Creature creature, ArenaTransform transform)
-    {
-        APoint center = WorldToScreen(creature.Position.X, creature.Position.Y, transform);
-
-        double angle = creature.Rotation;
-
-        double forwardX = Math.Cos(angle);
-        double forwardY = Math.Sin(angle);
-
-        // Senkrechter Vektor zur Bewegungsrichtung.
-        double sideX = -forwardY;
-        double sideY = forwardX;
-
-        double tileSize = arena.TileSize * transform.Scale;
-        double creatureLength = tileSize * 0.80;
-        double creatureWidth = tileSize * 0.48;
-
-        // Die Spitze liegt deutlich weiter vor dem Mittelpunkt
-        // als die Rückseite dahinter.
-        APoint tip = new(center.X + forwardX * creatureLength * 0.65, center.Y + forwardY * creatureLength * 0.65);
-        APoint rearCenter = new(center.X - forwardX * creatureLength * 0.35, center.Y - forwardY * creatureLength * 0.35);
-        APoint rearLeft = new(rearCenter.X + sideX * creatureWidth * 0.5, rearCenter.Y + sideY * creatureWidth * 0.5);
-        APoint rearRight = new(rearCenter.X - sideX * creatureWidth * 0.5, rearCenter.Y - sideY * creatureWidth * 0.5);
-
-        StreamGeometry triangleGeometry = CreateTriangleGeometry( tip, rearLeft, rearRight);
-
-        context.DrawGeometry(GetTeamBrush(creature.TeamId), CreatureOutlinePen, triangleGeometry);
-    }
-
-    private static StreamGeometry CreateTriangleGeometry( APoint tip, APoint rearLeft, APoint rearRight)
-    {
-        var geometry = new StreamGeometry();
-
-        using StreamGeometryContext geometryContext = geometry.Open();
-
-        geometryContext.BeginFigure( tip, isFilled: true);
-        geometryContext.LineTo(rearLeft);
-        geometryContext.LineTo(rearRight);
-        geometryContext.EndFigure(isClosed: true);
-
-        return geometry;
-    }
-
-    private static APoint WorldToScreen(double worldX, double worldY, ArenaTransform transform)
-    {
-        return new APoint(transform.OffsetX + worldX * transform.Scale, transform.OffsetY + worldY * transform.Scale);
-    }
-
-    private static IBrush GetTeamBrush(int teamId)
-    {
-        return teamId switch
-        {
-            0 => TeamBlueBrush,
-            1 => TeamRedBrush,
-            2 => TeamGreenBrush,
-            3 => TeamYellowBrush,
-            _ => TeamBlueBrush
-        };
-    }
-
-    private readonly record struct ArenaTransform(double Scale, double OffsetX, double OffsetY);
 }
