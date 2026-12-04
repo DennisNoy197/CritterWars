@@ -38,11 +38,6 @@ namespace CritterWars.Tools
             return new Point(X, Y);
         }
         
-        public SixLabors.ImageSharp.Point SixLabors()
-        {
-            return new SixLabors.ImageSharp.Point(X, Y);
-        }
-
         public System.Drawing.Point SystemDrawing()
         {
             return new System.Drawing.Point(X, Y);
@@ -97,18 +92,6 @@ namespace CritterWars.Tools
         public static explicit operator System.Drawing.Point(Dot d)
         {
             return new System.Drawing.Point(d.X, d.Y);
-        }
-
-        // Impliziter Cast von SixLabors.ImageSharp.Point
-        public static implicit operator Dot(SixLabors.ImageSharp.Point p)
-        {
-            return new Dot(p.X, p.Y);
-        }
-
-        // Impliziter Cast zu SixLabors.ImageSharp.Point
-        public static implicit operator SixLabors.ImageSharp.Point(Dot d)
-        {
-            return new Dot(d.X, d.Y);
         }
 
 

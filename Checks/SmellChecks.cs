@@ -1,6 +1,6 @@
 using System.Linq;
 using System.Numerics;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars.Checks;
 

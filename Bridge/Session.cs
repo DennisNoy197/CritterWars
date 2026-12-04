@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars.Bridge;
 
@@ -24,7 +24,8 @@ public sealed class Session
     {
         if (recording != null)
         {
-            recording.WriteLine(JsonSerializer.Serialize(new { type = "reset", World.Seed, World.Episode, config = World.Config }, Definitions.Json));
+            recording.WriteLine(JsonSerializer.Serialize(new { type = "reset", World.Seed, World.Episode,
+                bodyRevision = World.ProtocolVersion, config = World.Config }, Definitions.Json));
             World.Applied += p => recording.WriteLine(JsonSerializer.Serialize(new { type = "action", packet = p }, Definitions.Json));
         }
     }
@@ -34,6 +35,8 @@ public sealed class Session
         {
             var next = new Simulation(config, seed, checked(World.Episode + 1));
             for (int i = 0; i < 2; i++) next.Animals[i].Controller = World.Animals[i].Controller;
+            if(World.ProtocolVersion!=next.ProtocolVersion) Array.Clear(owners);
+            if(World.Config.Version==3) World.Dispose();
             World = next; Array.Clear(ready); Attach();
         }
     }

@@ -5,7 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars.Views;
 
@@ -19,20 +19,21 @@ public partial class MainWindow
 
     private double MealPortion(Scorpion animal, string kind)
     {
-        if (!World.Config.Foods.TryGetValue(kind, out var food)) return 0;
+        if (!World.Config.Foods.TryGetValue(kind, out var food)) return animal.Stores!=null?Math.Min(1,animal.Inventory.GetValueOrDefault(kind)):0;
         double room = Math.Max(0, World.Config.Physics.GutMax - animal.PendingEnergy);
         return Math.Min(1, Math.Min(animal.Inventory.GetValueOrDefault(kind), room / food.Energy));
     }
 
     private void RefreshMeal(Scorpion animal)
     {
+        if(animal.Stores!=null) return;
         string kind = StockSelect.SelectedItem as string ?? "";
         double portion = MealPortion(animal, kind);
         string reason = "";
         if (animal.Controller != Controller.Human) reason = "Zum Essen auf Mensch umstellen.";
         else if (animal.Health <= 0) reason = "Dieses Tier kann nicht mehr fressen.";
         else if (animal.Job != null) reason = animal.Job.Command.Kind == "eat" ? "Das Tier frisst." : "Ein anderer Auftrag läuft.";
-        else if (!World.Config.Foods.ContainsKey(kind)) reason = "Mitgeführte Nahrung auswählen.";
+        else if (animal.Stores==null && !World.Config.Foods.ContainsKey(kind)) reason = "Mitgeführte Nahrung auswählen.";
         else if (animal.Inventory.GetValueOrDefault(kind) <= 0) reason = "Diese Nahrung zuerst aus dem Lager entnehmen.";
         else if (portion < 1e-6) reason = "Kein Platz für eine weitere Portion.";
         EatButton.IsEnabled = reason.Length == 0;
@@ -48,7 +49,7 @@ public partial class MainWindow
             hint = hint.Length > 0 ? hint + "\n" + digestion : digestion;
         }
         else if (EatButton.IsEnabled)
-            hint = $"{ResourceName(kind)} · {portion * World.Config.Foods[kind].Energy:0.##} J für die Verdauung";
+            hint = $"{ResourceName(kind)} · {portion * (World.Config.Foods.GetValueOrDefault(kind)?.Energy??0) * (World.Config.Body?.DigestibleFraction??1):0.##} J für die Verdauung";
         MealLabel.Text = paused ? "Pause · Weiter mit Einzelschritt oder Fortsetzen.\n" + hint : hint;
     }
 
@@ -127,6 +128,7 @@ public partial class MainWindow
             }
             else if (ReachRows.Children.IndexOf(row.Row) != i)
                 ReachRows.Children.Move(ReachRows.Children.IndexOf(row.Row), i);
+            if(animal.Stores!=null) row.Row.Children.OfType<Button>().Single().IsEnabled=World.ContactHand(animal,source)==HandSelect.SelectedIndex;
             row.Details.Text = $"{distance:0.0} m · Vorrat {source.Quantity:0.##}";
         }
 

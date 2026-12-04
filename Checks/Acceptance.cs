@@ -6,13 +6,13 @@ using System.Linq;
 using System.Numerics;
 using System.Text.Json;
 using CritterWars.Bridge;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars.Checks;
 
 internal static partial class Scenarios
 {
-    private static Definitions Config => Definitions.Load();
+    private static Definitions Config => ConfigurationFile.Load(Path.Combine(AppContext.BaseDirectory, "Config", "classic.json"));
     private static void Assert(bool value, string label)
     { if (!value) throw new InvalidOperationException("Prüfung fehlgeschlagen: " + label); }
     private static void Close(double a, double b, string label, double eps = 1e-6) => Assert(Math.Abs(a - b) < eps, $"{label} ({a} / {b})");
@@ -58,11 +58,38 @@ internal static partial class Scenarios
             Input(w, id, new(Turn: Steer(a, diff)));
         }
     }
-    private static Block Build(Simulation w, string slot, string template = "brick", string recipe = "Lehm")
+    private static Block Build(Simulation w, Vector3? center = null, string template = "brick", string recipe = "Lehm", bool turn = false)
     {
+        var a = w.Animals[0];
+        if (center is { } dest)
+        {
+            Travel(w, 0, dest.X - 2.15f, dest.Y);
+            Face(w, 0, 0);
+        }
         Do(w, 0, new("craft", Template: template, Recipe: recipe));
-        var c = new Command("build", Template: template, Recipe: recipe, Slot: slot, Anchor: w.AnchorFor(w.Animals[0], template).Id);
-        Do(w, 0, c); return w.Structure.Blocks.Values.Last();
+        if (turn) Do(w, 0, new("rotateZ"));
+        if (center is { } goal)
+        {
+            for (int tick = 0; a.CarryBox().Center != goal && tick < 600; tick++)
+            {
+                var delta = new Vector2(goal.X, goal.Y) - a.Position;
+                var box = a.CarryBox();
+                var axis = new double[13]; int grip = 4 + a.Grip * 3;
+                double yaw = (Math.Atan2(delta.Y, delta.X) - a.Heading + .33) / .85;
+                double extension = (delta.Length() / a.Reach - .55) / .25;
+                double error = yaw - a.Joints[0];
+                int channel = grip;
+                if (Math.Abs(error) < .003)
+                {
+                    error = extension - a.Joints[1]; channel++;
+                    if (Math.Abs(error) < .008) { error = goal.Z - box.Center.Z; channel++; }
+                }
+                axis[channel] = Math.Sign(error) * (Math.Abs(error) > .05 ? 1 : .1);
+                Input(w, 0, new(Axes: axis, Stand: a.Stand));
+            }
+            Assert(Vector3.Distance(a.CarryBox().Center, goal) < .01, $"Klauenziel {goal} bei {a.CarryBox()}");
+        }
+        Do(w, 0, new("build")); return w.Structure.Blocks.Values.Last();
     }
     private static void Economy()
     {
@@ -75,8 +102,8 @@ internal static partial class Scenarios
         double before = a.Energy; Input(w, 0, new("craft", Recipe: "Verbund"));
         Assert(a.Job != null && a.Job.Reserved.Count == 2, "reservierte Zutaten");
         Input(w, 0, new("craft", Recipe: "Verbund")); Input(w, 0, new("cancel"));
-        Close(a.Inventory["lehm"], 2, "Abbruchrefund"); Assert(a.Energy < before && a.Pieces.Count == 0, "Arbeitskosten");
-        var b = Build(w, "base", recipe: "Verbund"); Assert(b.Product == m, "verbautes Profil");
+        Close(a.Inventory["lehm"], 2, "Abbruchrefund"); Assert(a.Energy < before && a.Held == null, "Arbeitskosten");
+        var b = Build(w, recipe: "Verbund"); Assert(b.Product == m, "verbautes Profil");
         Do(w, 0, new("dismantle", Target: b.Id));
         Close(a.Inventory["lehm"] + w.Lost["lehm"], 2, "Lehmbilanz");
         Close(a.Inventory["basalt"] + w.Lost["basalt"], 1, "Basaltbilanz");
@@ -85,7 +112,7 @@ internal static partial class Scenarios
         var empty = new Simulation(cfg); var loaded = new Simulation(cfg); loaded.Animals[0].Add("basalt", 4);
         for (int i = 0; i < 5; i++) { Input(empty, 0, new(Forward: 1)); Input(loaded, 0, new(Forward: 1)); }
         Assert(loaded.Animals[0].Speed < empty.Animals[0].Speed, "Last begrenzt Beschleunigung");
-        var gripWorld = new Simulation(cfg); var gripper = gripWorld.Animals[0]; gripper.Pieces.Add(cfg.Product("brick", "Lehm"));
+        var gripWorld = new Simulation(cfg); var gripper = gripWorld.Animals[0]; gripper.Add("lehm", 2); Do(gripWorld, 0, new("craft"));
         Do(gripWorld, 0, new("drop")); Do(gripWorld, 0, new("grip")); double heldEnergy = gripper.Energy;
         gripWorld.Step(); Assert(heldEnergy - gripper.Energy > cfg.Physics.BasePower * gripWorld.Dt, "Halten kostet Energie");
         gripper.Energy = 0; gripWorld.Step(); Assert(gripper.Held == null && gripWorld.Structure.Blocks.Count == 1, "erschöpfter Griff löst sich");
@@ -156,7 +183,7 @@ internal static partial class Scenarios
         Assert(s.Bonds.Count() == 1 && s.Blocks.Count == 2, "kleiner Überhang");
         s.SetLoad(cap.Id, 250); s.Step(1d / 60); Assert(!s.Blocks.ContainsKey(floor.Id), "Druckbruch bei Gegenkräften");
         for (int i = 0; i < 100; i++) s.Step(1d / 60); Assert(cap.Box.At.Z == 0 && cap.Loose, "Einsturz");
-        (double Damage, int X) Push(bool loaded, double area)
+        (double Damage, float X) Push(bool loaded, double area)
         {
             var t = new Structure(cfg); var b = t.Add(strong, new(new(5, 5, 0), 2, 1, 1), 0);
             t.SetLoad(b.Id, loaded ? 60 : 0);
@@ -166,7 +193,7 @@ internal static partial class Scenarios
         Assert(Push(false, 1).X > Push(true, 1).X, "Auflast begrenzt Gleiten");
         Assert(Push(true, .05).Damage > Push(true, .5).Damage, "Kontaktfläche");
         // A cap spanning a removed column keeps a partial bearing on the surviving foot.
-        int Fall(bool stagger)
+        float Fall(bool stagger)
         {
             var t = new Structure(cfg); var left = t.Add(strong, new(new(3, 3, 0), 2, 1, 1), 0);
             t.Add(strong, new(new(5, 3, 0), 2, 1, 1), 0);
@@ -184,22 +211,24 @@ internal static partial class Scenarios
     private static void EndToEnd(Simulation w)
     {
         var a = w.Animals[0];
-        Do(w, 0, new("collect", Resource: "beere")); Do(w, 0, new("eat", Resource: "beere"));
+        Do(w, 0, new("collect", Resource: "beere", Amount: 3)); Do(w, 0, new("eat", Resource: "beere"));
         Do(w, 0, new("collect", Resource: "lehm", Amount: 14));
-        var first = Build(w, "base"); var middle = Build(w, "north");
-        Travel(w, 0, 4.35f, 10.48f);
-        var third = Build(w, "north");
+        var first = Build(w, new Vector3(7, 11.5f, .5f));
+        var middle = Build(w, new Vector3(7, 10.5f, .5f));
+        var third = Build(w, new Vector3(7, 9.5f, .5f));
         Do(w, 0, new("dismantle", Target: middle.Id));
-        var door = Build(w, w.AnchorFor(a).Id == "b" + first.Id ? "north" : "south", "door");
+        var door = Build(w, new Vector3(6.5f, 10.5f, 1), "door");
         Do(w, 0, new("door", Target: door.Id)); Assert(door.Open, "Tür geöffnet");
         Do(w, 0, new("door", Target: door.Id)); Assert(!door.Open, "Tür geschlossen");
-        var roof = Build(w, "top", "roof");
+        Do(w, 0, new("eat", Resource: "beere"));
+        var roof = Build(w, new Vector3(6.5f, 10.5f, 2.5f), "roof", turn: true);
         var underneath = roof.Box.Cells().Select(cell => w.Structure.At(cell + new Cell(0, 0, -1))).First(b => b != null && b.Id != roof.Id)!;
         Input(w, 0, new("dismantle", Target: underneath.Id)); Assert(a.Status.Reason == "covered", "Rückbauregel");
-        if (uiAction == null) { Input(w, 0, new("build", Slot: "top", Anchor: "b999")); Assert(a.Status.Reason == "stale_anchor", "Ankerreferenz"); }
+        Travel(w, 0, 3.0f, 12); Face(w, 0, -Math.PI / 2);
         Do(w, 0, new("craft")); Do(w, 0, new("drop")); Do(w, 0, new("grip")); Assert(a.Held != null, "Greifer trägt");
         Do(w, 0, new("drop"));
         Travel(w, 0, 3.8f, 13.4f); Do(w, 0, new("deposit", Resource: "lehm", Amount: 1));
+        Do(w, 0, new("eat", Resource: "beere"));
         Travel(w, 0, 2.1f, 16.3f);
         Do(w, 1, new("collect", Resource: "beere", Amount: 2)); Do(w, 1, new("eat", Resource: "beere")); Travel(w, 1, 29.3f, 15.4f); Travel(w, 1, 4.4f, 15.4f);
         Travel(w, 1, 4.4f, 14.4f); Do(w, 1, new("eat", Resource: "beere")); Do(w, 1, new("take", Resource: "lehm")); Close(w.Animals[1].Inventory["lehm"], 1, "Diebstahl");
@@ -232,7 +261,7 @@ internal static partial class Scenarios
     }
     public static int Run()
     {
-        int failures = 0; foreach (var test in new Action[] { Economy, Terrain, NutritionAndVisibility, SmellRecognition, Strength, DoorsAndTipping, TimingAndReplay, Network, EndToEnd })
+        int failures = 0; foreach (var test in new Action[] { Economy, Terrain, NutritionAndVisibility, WorkingEndurance, SmellRecognition, Strength, DoorsAndTipping, TimingAndReplay, Network, BodyNetwork, EndToEnd, LargeWorlds, ClawConstruction, CrossBrickRow, FeetAndBricks, SpatialView, EyeViews })
         { try { test(); Console.WriteLine("OK " + test.Method.Name); } catch (Exception e) { failures++; Console.Error.WriteLine(e); } }
         return failures == 0 ? 0 : 1;
     }
@@ -241,7 +270,7 @@ internal static partial class Scenarios
         var w = new Simulation(Config); var p = w.Config.Product("brick", "Basalt");
         for (int z = 0; z < 2; z++) for (int y = 0; y < 19; y++) for (int x = 0; x < 26; x += 2)
             w.Structure.Add(p, new(new(x, y, z), 2, 1, 1), 0);
-        w.Animals[0].Position = new(28.6f, 3.5f);
+        w.Animals[0].Position = new(29.3f, 3.5f);
         void Measure(string name, int ticks, Action<int>? action = null)
         {
             var times = new double[ticks]; long rebuilds = w.Structure.Rebuilds;
@@ -256,18 +285,14 @@ internal static partial class Scenarios
         }
         for (int i = 0; i < 180; i++) w.Step();
         Measure("Ruhe", 600);
-        var a = w.Animals[0]; a.Position = new(28.6f, 3.5f); a.Height = 0; a.Heading = Math.PI;
-        a.Pieces.AddRange(Enumerable.Repeat(p, 6));
+        var a = w.Animals[0]; a.Position = new(29.3f, 3.5f); a.Height = 0; a.Heading = Math.PI;
+        a.Add("basalt", 2); Do(w, 0, new("craft", Recipe: "Basalt"));
+        int beforeBuild = w.Structure.Blocks.Count;
         Measure("Bau", 300, i =>
         {
-            if (i % 50 != 0) return; var anchor = w.AnchorFor(a);
-            var c = new Command("build", Template: "brick", Recipe: "Basalt", Slot: anchor.Id.StartsWith('g') ? "base" : "top", Anchor: anchor.Id);
-            var preview = w.Preview(a, c);
-            if (!preview.Valid) c = c with { Slot = "east" };
-            w.Submit(new(w.Episode, w.Tick, 0, c));
+            if (i == 0) w.Submit(new(w.Episode, w.Tick, 0, new("build")));
         });
-        Assert(a.Pieces.Count < 6, "Benchmark hat tatsächlich gebaut");
-        Console.WriteLine($"Fertig platzierte Bauteile: {6 - a.Pieces.Count}");
+        Assert(w.Structure.Blocks.Count == beforeBuild + 1, "Benchmark hat tatsächlich gebaut");
         var pier = w.Structure.Add(p, new(new(29, 18, 0), 2, 1, 1), 0);
         for (int z = 1; z <= 5; z++) w.Structure.Add(p, new(new(29, 18, z), 2, 1, 1), 0);
         w.Step();

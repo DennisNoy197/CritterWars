@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars.Checks;
 
@@ -15,7 +15,12 @@ internal static partial class Scenarios
             using var doc = JsonDocument.Parse(line); var r = doc.RootElement;
             switch (r.GetProperty("type").GetString())
             {
-                case "reset": world = new(Definitions.Parse(r.GetProperty("config").GetRawText()), r.GetProperty("seed").GetInt32(), r.GetProperty("episode").GetInt32()); break;
+                case "reset":
+                    world?.Dispose();
+                    var config = Definitions.Parse(r.GetProperty("config").GetRawText());
+                    if (config.Version == 3 && (!r.TryGetProperty("bodyRevision",out var revision) || revision.GetInt32()!=3))
+                        throw new InvalidDataException("Diese Aufnahme verwendet eine andere Körpermechanik. Zum exakten Abspielen den Aufnahme-Build verwenden.");
+                    world = new(config, r.GetProperty("seed").GetInt32(), r.GetProperty("episode").GetInt32()); break;
                 case "action":
                     if (world?.Submit(r.GetProperty("packet").Deserialize<Packet>(Definitions.Json)!) != "accepted") throw new InvalidDataException("Ungültige Replay-Aktion");
                     break;
@@ -28,6 +33,6 @@ internal static partial class Scenarios
     }
     public static int Replay(string path)
     {
-        Console.WriteLine(JsonSerializer.Serialize(ReadReplay(path).Observe(0), Definitions.Json)); return 0;
+        using var world=ReadReplay(path); Console.WriteLine(JsonSerializer.Serialize(world.Observe(0), Definitions.Json)); return 0;
     }
 }

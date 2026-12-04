@@ -52,11 +52,6 @@ namespace CritterWars.Tools
             return "Size: Width " + Width + " / Width " + Width + " ";
         }
 
-        public SixLabors.ImageSharp.Size SixLabors()
-        {
-            return new SixLabors.ImageSharp.Size((int)Width, (int)Height);
-        }
-
         public System.Drawing.Size SystemDrawing()
         {
             return new System.Drawing.Size((int)Width, (int)Height);
@@ -66,12 +61,6 @@ namespace CritterWars.Tools
 
         // Expliziter Cast von System.Drawing.Size
         public static explicit operator Size(System.Drawing.Size r)
-        {
-            return new Size(r.Width, r.Height);
-        }
-
-        // Impliziter Cast von SixLabors.ImageSharp.Size
-        public static implicit operator Size(SixLabors.ImageSharp.Size r)
         {
             return new Size(r.Width, r.Height);
         }

@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars.Bridge;
 
@@ -38,7 +38,7 @@ public sealed class Server : IDisposable
     }
     private async Task Serve(TcpClient client)
     {
-        object owner = new(); int id = -1;
+        object owner = new(); int id = -1, version = 0;
         using (client)
             try
             {
@@ -62,7 +62,8 @@ public sealed class Server : IDisposable
                             using var json = JsonDocument.Parse(line.ToString());
                             lock (session.Gate)
                             {
-                                var message = Handle(json.RootElement, ref id, owner);
+                                if(stop.IsCancellationRequested) return;
+                                var message = Handle(json.RootElement, ref id, ref version, owner);
                                 response = JsonSerializer.Serialize(message, Definitions.Json);
                             }
                         }
@@ -75,7 +76,7 @@ public sealed class Server : IDisposable
             catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or DecoderFallbackException or ObjectDisposedException) { }
             finally { session.Release(id, owner); }
     }
-    private object Handle(JsonElement msg, ref int id, object owner)
+    private object Handle(JsonElement msg, ref int id, ref int version, object owner)
     {
         static object Error(string reason) => new { type = "error", reason };
         var world = session.World;
@@ -83,20 +84,37 @@ public sealed class Server : IDisposable
         {
             case "hello":
                 if (id >= 0) return Error("already_registered");
-                if (msg.GetProperty("version").GetInt32() != 1) return Error("protocol_version");
+                version = msg.GetProperty("version").GetInt32();
+                if (world.ProtocolVersion >= 2 ? version is not (2 or 3) : version != 1) return Error("protocol_version");
                 int requested = msg.GetProperty("animal").GetInt32();
                 string claim = session.Claim(requested, owner);
                 if (claim != "ok") return Error(claim);
-                id = requested; return new { type = "welcome", version = 1, animal = id, world.Episode, world.Tick, synchronous = session.Synchronous };
+                id = requested; return new { type = "welcome", version, animal = id, world.Episode, world.Tick, synchronous = session.Synchronous };
+            case "schema":
+                if (version != 3 || !session.Owns(id, owner)) return Error("protocol_version");
+                return new { type = "schema", version, axes = BodyChannels.Axes, muscles=BodyChannels.Muscles,
+                    signals=BodyChannels.Signals, zones = BodyChannels.Zones,
+                    touchFields = BodyChannels.TouchFields, referenceForce = world.Config.Body!.Contacts.TouchReferenceForce };
             case "observe":
                 if (!session.Owns(id, owner)) return Error("not_controller");
+                if(world.ProtocolVersion>=2) return world.PhysicalObservation(world.Animals[id], version);
                 string t = msg.TryGetProperty("template", out var template) ? template.GetString() ?? "" : "brick";
                 string? r = msg.TryGetProperty("recipe", out var recipe) ? recipe.GetString() : null;
                 if (!world.Config.Templates.ContainsKey(t) || r != null && !world.Config.Recipes.ContainsKey(r)) return Error("unknown_recipe");
-                return world.Observe(id, t, r);
+                var observation = world.Observe(id, t, r);
+                if (!msg.TryGetProperty("gait", out var gait) || !gait.GetBoolean()) return observation;
+                var detailed = JsonSerializer.SerializeToNode(observation, Definitions.Json)!;
+                var actor = world.Animals[id];
+                detailed["body"]!["gait"] = JsonSerializer.SerializeToNode(new
+                {
+                    swing = actor.Swing,
+                    feet = world.Feet(actor)
+                }, Definitions.Json);
+                return detailed;
             case "action":
                 if (!session.Owns(id, owner)) return Error("not_controller");
                 var cmd = msg.GetProperty("action").Deserialize<Command>(Definitions.Json);
+                if (cmd?.GroundCell != null) return Error("invalid_message");
                 if (cmd == null) return Error("invalid_action");
                 string reason = session.Input(new(msg.GetProperty("episode").GetInt32(), msg.GetProperty("tick").GetInt64(), id, cmd), owner);
                 if (reason != "accepted") return Error(reason);

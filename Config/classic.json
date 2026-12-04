@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "map": {
+    "width": 34,
+    "height": 22,
+    "pairsPerKind": 3,
+    "quantity": 65,
+    "spacing": 1.55,
+    "mirrored": true
+  },
+  "physics": {
+    "hz": 60,
+    "gravity": 3,
+    "recovery": 0.72,
+    "iterations": 48,
+    "cascade": 8,
+    "friction": 0.65,
+    "workRate": 16,
+    "basePower": 0.16,
+    "holdCost": 0.012,
+    "efficiency": 0.82,
+    "mass0": 3,
+    "baseShare": 0.5,
+    "muscleShare": 0.32,
+    "armorShare": 0.18,
+    "force0": 26,
+    "speed0": 2.9,
+    "omega0": 2.5,
+    "strength0": 75,
+    "reach0": 3.5,
+    "radius0": 0.39,
+    "step0": 2.35,
+    "climb0": 3.55,
+    "energyMax": 240,
+    "gutMax": 100,
+    "capacity": 16,
+    "sight": 13,
+    "visibilityScale": 4,
+    "epsilon": 0.15,
+    "threshold": 0.32,
+    "stingArea": 0.085,
+    "clawArea": 0.35,
+    "attackInterval": 0.32,
+    "contactTime": 0.24,
+    "starvation": 0.3,
+    "stepWorkFactor": 2.4,
+    "climbWorkFactor": 2,
+    "startEnergyFraction": 0.85,
+    "smellRange": 7
+  },
+  "materials": {
+    "lehm": {
+      "name": "Lehm",
+      "color": "#C48959",
+      "density": 0.7,
+      "hardness": 3,
+      "strength": 24,
+      "friction": 0.58,
+      "harvest": 2,
+      "process": 3
+    },
+    "basalt": {
+      "name": "Basalt",
+      "color": "#8191AA",
+      "density": 2,
+      "hardness": 14,
+      "strength": 105,
+      "friction": 0.74,
+      "harvest": 5,
+      "process": 8
+    },
+    "korund": {
+      "name": "Korund",
+      "color": "#AA839F",
+      "density": 1.65,
+      "hardness": 68,
+      "strength": 60,
+      "friction": 0.42,
+      "harvest": 9,
+      "process": 13
+    }
+  },
+  "foods": {
+    "beere": {
+      "name": "Saftbeere",
+      "color": "#E96568",
+      "energy": 60,
+      "release": 24,
+      "mass": 0.25,
+      "volume": 0.5,
+      "harvest": 2
+    },
+    "kern": {
+      "name": "Ölkern",
+      "color": "#D9BF57",
+      "energy": 60,
+      "release": 4,
+      "mass": 0.35,
+      "volume": 0.45,
+      "harvest": 3
+    }
+  },
+  "profiles": {
+    "flink": {
+      "size": 1,
+      "muscle": 1,
+      "armor": 1,
+      "speed": 1,
+      "energyFactor": 1
+    },
+    "robust": {
+      "size": 1.1,
+      "muscle": 1.25,
+      "armor": 1.35,
+      "speed": 0.88,
+      "energyFactor": 1.05
+    }
+  },
+  "players": [
+    "flink",
+    "robust"
+  ],
+  "templates": {
+    "brick": {
+      "x": 2,
+      "y": 1,
+      "z": 1
+    },
+    "door": {
+      "x": 1,
+      "y": 1,
+      "z": 2
+    },
+    "roof": {
+      "x": 3,
+      "y": 1,
+      "z": 1
+    }
+  },
+  "recipes": {
+    "Lehm": {
+      "lehm": 1
+    },
+    "Basalt": {
+      "basalt": 1
+    },
+    "Korund": {
+      "korund": 1
+    },
+    "Verbund": {
+      "lehm": 0.5,
+      "basalt": 0.5
+    }
+  }
+}

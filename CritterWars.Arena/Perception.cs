@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CritterWars.Models;
+namespace CritterWars.World;
 
 public sealed partial class Simulation
 {
@@ -10,11 +10,24 @@ public sealed partial class Simulation
     public double Coverage(Depot d)
     {
         if (coverage.TryGetValue(d.Id, out var cache) && cache.Revision == Structure.Revision) return cache.Fraction;
-        int count = 0;
-        foreach (var c in d.Area.Cells())
-            for (int z = 1; z < 128; z++)
-                if (Structure.At(c with { Z = z }) is { Product.Template: "roof" }) { count++; break; }
-        double result = (double)count / (d.Area.W * d.Area.D); coverage[d.Id] = (Structure.Revision, result); return result;
+        var area = d.Area;
+        var roofs = Structure.Candidates(area.Min, new(area.Max.X, area.Max.Y, 128))
+            .Where(b => b.Product.Template == "roof" && b.Box.At.Z > 0)
+            .Select(b => (Lo: System.Numerics.Vector3.Max(area.Min, b.Box.Min), Hi: System.Numerics.Vector3.Min(area.Max, b.Box.Max)))
+            .Where(r => r.Lo.X < r.Hi.X && r.Lo.Y < r.Hi.Y).ToArray();
+        // Sweep strips so overlapping storeys shade their shared footprint only once.
+        var xs = roofs.SelectMany(r => new[] { r.Lo.X, r.Hi.X }).Distinct().Order().ToArray();
+        double covered = 0;
+        for (int i = 1; i < xs.Length; i++)
+        {
+            float end = area.At.Y;
+            foreach (var r in roofs.Where(r => r.Lo.X < xs[i] && r.Hi.X > xs[i-1]).OrderBy(r => r.Lo.Y))
+            {
+                covered += (xs[i] - xs[i-1]) * Math.Max(0, r.Hi.Y - Math.Max(end, r.Lo.Y));
+                end = Math.Max(end, r.Hi.Y);
+            }
+        }
+        double result = covered / (area.W * area.D); coverage[d.Id] = (Structure.Revision, result); return result;
     }
     private bool VisibleStock(Scorpion a, Depot d, double dist, bool access)
     {
@@ -34,7 +47,7 @@ public sealed partial class Simulation
     {
         foreach (var a in Animals)
         {
-            a.Smell.Sample(a, Sources, Config.Physics.SmellRange, Tick);
+            a.Smell.Sample(a, Sources.Near(a.Position, Config.Physics.SmellRange + 2 * a.Radius), Config.Physics.SmellRange, Tick);
             foreach (var d in Depots)
             {
                 double dist = Distance(a, d.Area);
@@ -44,14 +57,16 @@ public sealed partial class Simulation
     }
     public object Observe(int id, string template = "brick", string? recipe = null)
     {
-        var a = Animals[id]; var anchor = AnchorFor(a, template);
+        var a = Animals[id];
+        if(Mechanics!=null) return PhysicalObservation(a);
         recipe ??= Config.Recipes.Keys.First();
         var selectors = new List<Command> { new("grip"), new("drop"), new("claw"), new("sting") };
         selectors.AddRange(SourcesInReach(a).Select(s => new Command("collect", Target: s.Source.Id, Resource: s.Source.Kind)));
         selectors.AddRange(a.Inventory.Keys.Where(Config.Foods.ContainsKey).Select(k => new Command("eat", Resource: k)));
         foreach (string t in Config.Templates.Keys)
             foreach (string r in Config.Recipes.Keys) selectors.Add(new("craft", Template: t, Recipe: r));
-        foreach (string slot in Slots) selectors.Add(new("build", Template: template, Recipe: recipe, Slot: slot, Anchor: anchor.Id));
+        selectors.Add(new("build"));
+        selectors.AddRange(Turns.Select(kind => new Command(kind)));
         var nearbyBlocks = Structure.Nearby(a.Position.X, a.Position.Y, a.Height, Config.Physics.Sight)
             .Where(b => Distance(a, b.Box) <= Config.Physics.Sight).ToArray();
         foreach (var b in nearbyBlocks.Where(b => Distance(a, b.Box) <= a.Reach))
@@ -109,20 +124,20 @@ public sealed partial class Simulation
                 footTurn = a.FootTurn.ToArray(),
                 joints = a.Joints.ToArray(),
                 axes = a.Axes.ToArray(),
-                held = a.Held?.Product.Template
+                held = a.Held?.Product.Template,
+                grip = a.Held == null ? (int?)null : a.Grip,
+                carry = a.Held is { } held ? new { held.Id, held.Product.Recipe, box = a.CarryBox(), held.Orientation, height = a.GripHeight } : null
             },
             inventory = new Dictionary<string, double>(a.Inventory),
-            pieces = a.Pieces.Select(p => new { p.Template, p.Recipe }).ToArray(),
             job = a.Job is { } j ? new { kind = j.Command.Kind, progress = 1 - j.Remaining / j.Total } : null,
             status = a.Status,
             opponent = otherVisible ? new { id = other.Id, x = other.Position.X, y = other.Position.Y, z = other.Height } : null,
-            sources = Sources.Where(s => s.Quantity > 0 && Distance(a, s.Position) <= Config.Physics.Sight)
+            sources = Sources.Near(a.Position, Config.Physics.Sight).OrderBy(s => s.Id).Where(s => s.Quantity > 0 && Distance(a, s.Position) <= Config.Physics.Sight)
                 .Select(s => new { s.Id, s.Kind, x = s.Position.X, y = s.Position.Y, s.Quantity }).ToArray(),
-            blocks = nearbyBlocks.Select(b => new { b.Id, b.Owner, b.Box, b.Open, b.Loose, b.Product.Template, b.Product.Recipe, b.Damage }).ToArray(),
+            blocks = nearbyBlocks.Select(b => new { b.Id, b.Owner, b.Box, b.Orientation, b.Open, b.Loose, b.Product.Template, b.Product.Recipe, b.Damage }).ToArray(),
             depots = storage,
             memory = new Dictionary<int, StockMemory>(a.Memory),
-            anchor,
-            slots = Slots.Select(s => Preview(a, new("build", Template: template, Recipe: recipe, Slot: s, Anchor: anchor.Id))).Where(p => p.Valid).ToArray(),
+            placement = a.Held == null ? null : Preview(a),
             actions = selectors.Where(c => Plan(a, c, out _) == "").ToArray(),
             cancel = a.Job != null
         };

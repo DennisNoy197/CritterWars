@@ -5,7 +5,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace CritterWars.Models;
+namespace CritterWars.World;
 
 public readonly record struct ScentPattern(byte A, byte B, byte C, byte D)
 {
@@ -42,7 +42,7 @@ public sealed class SmellSense
 
     internal void IdentifySample(string kind) => traces[kind].KnownResource = kind;
 
-    internal void Sample(Scorpion animal, List<Source> sources, double range, long tick)
+    internal void Sample(Scorpion animal, IEnumerable<Source> sources, double range, long tick)
     {
         readings.Clear();
         if (animal.Health <= 0) return;

@@ -68,19 +68,6 @@ namespace CritterWars.Tools
             get; set;
         }
 
-        public SixLabors.ImageSharp.Rectangle SixLabors
-        {
-            get
-            {
-                if (Width < 0 || Height < 0)
-                {
-                    Box normal = Normalize(this);
-                    return new SixLabors.ImageSharp.Rectangle(normal.X, normal.Y, normal.Width, normal.Height);
-                }
-                return new SixLabors.ImageSharp.Rectangle(X, Y, Width, Height);
-            }
-        }
-
         public System.Drawing.Rectangle SystemDrawing
         {
             get
@@ -247,17 +234,7 @@ namespace CritterWars.Tools
             return new(r.X, r.Y, r.Width, r.Height);
         }
 
-        public static explicit operator Box(SixLabors.ImageSharp.Rectangle r)
-        {
-            return new(r.X, r.Y, r.Width, r.Height);
-        }
-
         public static explicit operator System.Drawing.Rectangle(Box r)
-        {
-            return new(r.X, r.Y, r.Width, r.Height);
-        }
-
-        public static explicit operator SixLabors.ImageSharp.Rectangle(Box r)
         {
             return new(r.X, r.Y, r.Width, r.Height);
         }

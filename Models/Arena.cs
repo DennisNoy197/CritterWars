@@ -1,3 +1,4 @@
+using CritterWars.World;
 using System;
 using System.Collections.Generic;
 using CritterWars.Tools;
@@ -5,69 +6,8 @@ using CritterWars.Tools;
 
 namespace CritterWars.Models
 {
-    public sealed class Arena
+    public sealed class Arena(int columns, int rows, float tileSize) : ArenaFloor(columns, rows, tileSize)
     {
-        private readonly TileType[,] _tiles;
-
-        public Arena(int columns, int rows, float tileSize)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tileSize);
-
-            Columns = columns;
-            Rows = rows;
-            TileSize = tileSize;
-
-            _tiles = new TileType[columns, rows];
-        }
-
-        public int Columns { get; }
-        public int Rows { get; }
-        public float TileSize { get; }
-        public float WorldWidth => Columns * TileSize;
-        public float WorldHeight => Rows * TileSize;
-
-
-
-        public TileType this[int column, int row]
-        {
-            get
-            {
-                EnsureValidTile(column, row);
-                return _tiles[column, row];
-            }
-            set
-            {
-                EnsureValidTile(column, row);
-                _tiles[column, row] = value;
-            }
-        }
-
-        public bool IsInside(int column, int row)
-        {
-            return column >= 0 &&
-                row >= 0 &&
-                column < Columns &&
-                row < Rows;
-        }
-
-        public bool IsWalkable(int column, int row)
-        {
-            if (!IsInside(column, row))
-                return false;
-
-            return _tiles[column, row] == TileType.Floor;
-        }
-
-        private void EnsureValidTile(int column, int row)
-        {
-            if (!IsInside(column, row))
-            {
-                throw new ArgumentOutOfRangeException(nameof(column), $"Tile ({column}, {row}) liegt außerhalb der Arena.");
-            }
-        }
-    
         public Dot WorldToTile(float worldX, float worldY)
         {
             return new((int)MathF.Floor(worldX / TileSize), (int)MathF.Floor(worldY / TileSize));
@@ -86,7 +26,7 @@ namespace CritterWars.Models
             List<Obstacle> obstacles = [];
             for (int row = 0; row < Rows; row++)
                 for (int column = 0; column < Columns; column++)
-                    if (_tiles[column, row] == TileType.Wall) obstacles.Add(new Obstacle(new Point(column * TileSize, row * TileSize), TileSize));
+                    if (this[column, row] == TileType.Wall) obstacles.Add(new Obstacle(new Point(column * TileSize, row * TileSize), TileSize));
             return obstacles;
         }
 
@@ -123,14 +63,4 @@ namespace CritterWars.Models
         }
     }
 
-    public enum TileType
-    {
-        Floor,
-        Wall,
-        Water,
-        Mud,
-        Grass,
-        Ice,
-        Lava
-    }    
 }

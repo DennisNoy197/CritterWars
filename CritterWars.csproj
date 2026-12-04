@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);CritterWars.Arena/**;CritterWars.Rendering3D/**;Checks/ArenaSmoke/**</DefaultItemExcludes>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -8,7 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Update="Config\default.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="CritterWars.Arena/CritterWars.Arena.csproj" />
+    <ProjectReference Include="CritterWars.Rendering3D/CritterWars.Rendering3D.csproj" />
+    <None Update="examples\handshake.ndjson" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Config\*.json" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
@@ -22,6 +26,5 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.1" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.13" />
   </ItemGroup>
 </Project>

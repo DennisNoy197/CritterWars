@@ -1,5 +1,11 @@
 # Abnahmebericht
 
+Die aktuellen Ergebnisse für Konfiguration 3 mit Körpermechanik, TCP, Fenster und Lastmessung stehen im [Körperbericht](KOERPER-ABNAHME.md).
+
+Die Ergebnisse des früheren 3D-Umbaus vom 3. Dezember stehen im [Bericht zur großen Arena](ARENA-3D.md).
+
+## Historischer Referenzlauf
+
 Stand 2. Dezember 2026. Getestet im vorhandenen Avalonia-Desktopprojekt unter Windows 11, Build 26200, mit .NET SDK 10.0.201, Zielframework net8.0 und .NET-Laufzeit 8.0.19.
 
 ## Funktionsprüfung
@@ -46,4 +52,4 @@ Die Zeitmessung schließt die Szenarioaktion und den Simulationsschritt ein. Ren
 
 ## Grenzen
 
-Die feste Rastergeometrie begrenzt Ausrichtung, Kontaktauflösung und Kippen. Die Lastverteilung ist eine Näherung. Die Bauprüfung lässt geometrisch gültige, aber mechanisch schwache Versuche zu. Abgedeckte Lager sind fest ausgewiesene Flächen. Sicht außerhalb der Lager ist abstandsbasiert. Die Reproduzierbarkeitsprüfung bezieht sich auf denselben Build. Der Build meldet weiterhin die bereits im Ausgangsprojekt vorhandenen NuGet-Sicherheitswarnungen zur ImageSharp-Version 2.1.13.
+Die feste Rastergeometrie begrenzt Ausrichtung, Kontaktauflösung und Kippen. Die Lastverteilung ist eine Näherung. Die Bauprüfung lässt geometrisch gültige, aber mechanisch schwache Versuche zu. Abgedeckte Lager sind fest ausgewiesene Flächen. Sicht außerhalb der Lager ist abstandsbasiert. Die Reproduzierbarkeitsprüfung bezieht sich auf denselben Build. Der damalige Build meldete NuGet-Sicherheitswarnungen zur seinerzeit eingebundenen ImageSharp-Version 2.1.13.

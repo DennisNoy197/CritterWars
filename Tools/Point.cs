@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp;
-using SixLabors;
 using System.Runtime.CompilerServices;
 
 
@@ -37,10 +34,6 @@ namespace CritterWars.Tools
         }
 
 
-        public SixLabors.ImageSharp.Point SixLabors()
-        {
-            return new SixLabors.ImageSharp.Point((int)X, (int)Y);
-        }
         public System.Drawing.Point SystemDrawing()
         {
             return new System.Drawing.Point((int)X, (int)Y);
@@ -118,22 +111,10 @@ namespace CritterWars.Tools
             return new Point(p.X, p.Y);
         }
 
-        // Impliziter Cast von SixLabors.ImageSharp.Point
-        public static implicit operator Point(SixLabors.ImageSharp.Point p)
-        {
-            return new Point(p.X, p.Y);
-        }
-
         // Impliziter Cast von System.Drawing.Point
         public static explicit operator System.Drawing.Point(Point p)
         {
             return new System.Drawing.Point((int)p.X, (int)p.Y);
-        }
-
-        // Impliziter Cast von SixLabors.ImageSharp.Point
-        public static implicit operator SixLabors.ImageSharp.Point(Point p)
-        {
-            return new SixLabors.ImageSharp.Point((int)p.X, (int)p.Y);
         }
 
 

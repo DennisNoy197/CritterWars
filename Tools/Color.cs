@@ -1,12 +1,10 @@
 using System;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp;
 
 namespace CritterWars.Tools
 {
     /// <summary>
     /// Represents a color value with red, green, blue, and alpha components (0–255 each).
-    /// Compatible with System.Drawing.Color and SixLabors.ImageSharp.Color.
+    /// Compatible with System.Drawing.Color.
     /// </summary>
     public class Color
     {
@@ -111,11 +109,6 @@ namespace CritterWars.Tools
             private set;
         }
 
-        public SixLabors.ImageSharp.Color SixLabors
-        {
-            get{ return new SixLabors.ImageSharp.PixelFormats.Rgba32(R, G, B, A); }
-        }
-
 
         /// <summary>32-bit packed ARGB value (A in highest byte).</summary>
         public uint Value
@@ -150,13 +143,13 @@ namespace CritterWars.Tools
             return 0xFF000000;
         }
 
-        public static double Luma(Rgba32 c)
+        public static double Luma(Color c)
         {
             var (r, g, b) = ToLinear(c);
             return 0.2126 * r + 0.7152 * g + 0.0722 * b;
         }
 
-        public static (double r, double g, double b) ToLinear(Rgba32 c)
+        public static (double r, double g, double b) ToLinear(Color c)
         {
             double r = Linearize(c.R);
             double g = Linearize(c.G);
@@ -164,7 +157,7 @@ namespace CritterWars.Tools
             return (r, g, b);
         }
 
-        public static double DeltaLinear(Rgba32 a, Rgba32 b)
+        public static double DeltaLinear(Color a, Color b)
         {
             var (ar, ag, ab) = ToLinear(a);
             var (br, bg, bb) = ToLinear(b);
@@ -195,19 +188,6 @@ namespace CritterWars.Tools
         {
             return new Color(c.R, c.G, c.B, c.A);
         }
-
-#if HAS_SIXLABORS
-        public static implicit operator SixLabors.ImageSharp.Color(Color c)
-        {
-            return new SixLabors.ImageSharp.Color(new SixLabors.ImageSharp.PixelFormats.Rgba32(c.R, c.G, c.B, c.A));
-        }
-
-        public static implicit operator Color(SixLabors.ImageSharp.Color c)
-        {
-            var rgba = c.ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>();
-            return new Color(rgba.R, rgba.G, rgba.B, rgba.A);
-        }
-#endif
 
 
 

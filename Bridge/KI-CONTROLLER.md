@@ -14,13 +14,19 @@ dotnet run -c Release -- --headless --sync --controllers 1 --seed 1 --port 45671
 |---|---|
 | Transport und Ziel | TCP zu `127.0.0.1`, Port `45671` |
 | Nachrichtenformat | UTF-8, ein JSON-Objekt pro Zeile, Abschluss LF. Pro Anfrage genau eine Antwortzeile lesen. |
-| Protokollversion | Ganzzahl `1` |
+| Protokollversion | Ganzzahl `3` auf der Standardkarte |
 | Tier-ID | `0` für Skorpion 1. Mit `--controllers 2` kann eine zweite Verbindung Skorpion 2 als `1` anmelden. |
 | Takt | `welcome.synchronous` meldet den aktiven Modus. Mit `--sync` bestimmen die Eingaben, wann der nächste Tick beginnt. |
 
 Im Desktopbetrieb wählst du beim gewünschten Skorpion **Extern**. Der Client verwendet denselben Handshake. Ohne eingehende Daten schließt der Server die Verbindung nach 30 Sekunden. Bei längeren Modellaufrufen kann der Adapter die Verbindung mit `observe` offen halten. Im Echtzeitbetrieb kann währenddessen der Tick wechseln.
 
-## Kopiervorlage für die KI
+## Gesteuerter Körper der Standardarena
+
+Melde dich mit `{"type":"hello","version":3,"animal":0}` an. Lies mit `{"type":"observe"}` die sensorische Beobachtung. Sende einen Befehl für genau deren Episode und Tick. 42 Aktivierungen treiben 21 Achsen an. Die 178 Basissignale und 140 örtlichen Tastwerte enthalten die Rückmeldung. Für einen Versuch mit dem PowerShell-Client genügt `./examples/controller.ps1 -Verify`. [Kanalbelegung und Aktionen](KOERPER.md)
+
+## Historische Kopiervorlage für Protokoll 1
+
+Die folgenden Beispiele gelten für Konfiguration 1 oder 2, etwa `--config Config/classic.json`.
 
 Ersetze den Platzhalter durch das Ziel für den Versuch. Ein Beispiel für Seed 1 lautet „Sammle zwei Einheiten Lehm, fertige einen Lehmziegel und setze ihn auf einen gültigen Bauplatz.“
 
@@ -40,17 +46,17 @@ und status.reason. Plane bei einer neuen episode anhand des neuen Zustands.
 
 | Felder der Beobachtung | Verwendung bei der Entscheidung |
 |---|---|
-| `body`, `inventory`, `pieces` | Position, Ausrichtung, Energie und freien Platz (`capacity - volume` in `body`) prüfen. `inventory` enthält Ressourcenmengen, `pieces` die gefertigten Teile. |
+| `body`, `inventory` | `body.carry` beschreibt das Teil in der Klaue samt Lage und Orientierung. `inventory` enthält die Rohstoffe. |
 | `sources`, `blocks`, `opponent` | Sichtbare Ziele finden. `opponent: null` bedeutet, dass der Gegner außer Sicht ist. Ein sichtbares Ziel kann außerhalb der Greifreichweite liegen. |
 | `smell` | Für jedes Duftmuster die Stärke `left` und `right` vergleichen. `knownResource` enthält nach eigener Probennahme die Ressourcen-ID. |
 | `depots`, `memory` | `access` zeigt den aktuellen Lagerzugriff. Bei gespeicherten Beständen den Sichtungstick in `lastSeen` bzw. `memory` berücksichtigen. |
-| `actions`, `anchor`, `slots` | `actions` enthält aktuell ausführbare Arbeitsbefehle für die Standardmenge. Für den Bau die Vorschau mit `observe.template` und `observe.recipe` wählen. Ein gültiger Slot beschreibt den Platz. Ein passender `build`-Kandidat berücksichtigt auch das mitgeführte Teil. |
+| `actions`, `placement` | `craft` belegt die Klaue. `rotateX`, `rotateY` und `rotateZ` drehen den Stein je einmal um +90°. `placement` prüft die aktuelle Lage für den festen Einbau mit `build`. `drop` legt den Stein lose ab. |
 | `job`, `status` | `job.progress` zeigt den Fortschritt von 0 bis 1. Bei `job: null` steht das Ergebnis der letzten Arbeit in `status`. |
 
 ## Vom Modellbefehl zum Simulationsschritt
 
 1. Der Client sendet einmal pro Verbindung `{"type":"hello","version":1,"animal":0}` und wartet auf `welcome`.
-2. Er sendet `{"type":"observe","template":"brick","recipe":"Lehm"}` und übergibt die Antwort vom Typ `observation` an die KI. Für den Beispielstart sind eine Lehmquelle und ein passender `collect`-Befehl bereits erreichbar. [Vollständige Beispielbeobachtung](../examples/handshake.ndjson)
+2. Er sendet `{"type":"observe","template":"brick","recipe":"Lehm"}` und übergibt die Antwort vom Typ `observation` an die KI. Für den Beispielstart sind eine Lehmquelle und ein passender `collect`-Befehl bereits erreichbar. [Beispielbeobachtung der klassischen 34-×-22-Karte](../examples/handshake.ndjson)
 3. Die KI wählt die Lehmquelle und erhöht die Menge auf zwei. Ihre Antwort kann so aussehen.
 
    ```json

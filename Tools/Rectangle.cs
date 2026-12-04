@@ -407,22 +407,6 @@ namespace CritterWars.Tools
             return new Rectangle(p.X, p.Y, r.Width, r.Height);
         }
 
-        public static explicit operator SixLabors.ImageSharp.Rectangle(Rectangle r)
-        {
-            Point p = r.Position;
-            return new SixLabors.ImageSharp.Rectangle(
-                (int)p.X,
-                (int)p.Y,
-                (int)r.Width,
-                (int)r.Height
-            );
-        }
-
-        public static explicit operator Rectangle(SixLabors.ImageSharp.Rectangle r)
-        {
-            return new Rectangle(r.X, r.Y, r.Width, r.Height);
-        }
-        
         public static explicit operator Box(Rectangle r)
         {
             Point p = r.Position;

@@ -4,15 +4,15 @@ using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 
-namespace CritterWars.Models;
+namespace CritterWars.World;
 
-public sealed partial class Simulation
+public sealed partial class Simulation : IDisposable
 {
     public Definitions Config { get; }
-    public Arena Arena { get; }
+    public ArenaFloor Arena { get; }
     public Structure Structure { get; }
     public Scorpion[] Animals { get; }
-    public List<Source> Sources { get; } = [];
+    public SourceIndex Sources { get; } = new();
     public Depot[] Depots { get; }
     public Dictionary<string, double> Lost { get; } = [];
     public int Seed { get; }
@@ -25,11 +25,13 @@ public sealed partial class Simulation
     private readonly Dictionary<int, double> previousLoads = [];
     public Simulation(Definitions config, int seed = 1, int episode = 1)
     {
+        config.ValidateFields();
         Config = config; Seed = seed; Episode = episode;
         Arena = new(config.Map.Width, config.Map.Height, 1);
         Structure = new(config);
         Structure.Fractured = b => AccountLoss(b.Product, 1);
-        var start = new Vector2(4.5f, config.Map.Height / 2 + .5f);
+        float spawnX = config.Version == 1 ? 4.5f : Math.Max(4, config.Map.Width / 4) + .5f;
+        var start = new Vector2(spawnX, config.Map.Height / 2 + .5f);
         Animals = [new(0,config.Profiles[config.Players[0]],config,start),
             new(1,config.Profiles[config.Players[1]],config,new(config.Map.Width-start.X,start.Y))];
         if (Animals.Any(a => a.Position.X < a.Radius || a.Position.X + a.Radius > Arena.Columns ||
@@ -37,16 +39,22 @@ public sealed partial class Simulation
             Vector2.Distance(Animals[0].Position, Animals[1].Position) < Animals[0].Radius + Animals[1].Radius)
             throw new ArgumentException("Körperprofile passen nicht kollisionsfrei auf die Startplätze.");
         Depots = Animals.Select(a => new Depot(a.Id, new(new((int)a.Position.X - 1, (int)a.Position.Y + 2, 0), 3, 2, 1))).ToArray();
-        GenerateSources();
-        UpdateMemory();
+        if(config.Version==3)
+        {
+            Mechanics=new(config); Structure.Mechanics=Mechanics; Structure.Removing=ForgetPhysical;
+            foreach(var a in Animals) a.Body=new(Mechanics,a,config.Body!.Contacts);
+        }
+        try { GenerateSources(); if(Mechanics==null) UpdateMemory(); }
+        catch { Dispose(); throw; }
     }
     private void GenerateSources()
     {
         var map = Config.Map; var rng = new Random(Seed);
         var types = Config.Materials.Keys.Concat(Config.Foods.Keys).ToArray();
-        bool Free(Vector2 pos) => Sources.All(s => Vector2.Distance(s.Position, pos) >= map.Spacing) &&
+        bool Free(Vector2 pos) => Sources.Near(pos, map.Spacing).All(s => Vector2.Distance(s.Position, pos) >= map.Spacing) &&
             Animals.All(a => Vector2.Distance(a.Position, pos) > a.Radius + .22);
-        for (int j = 0; j < map.PairsPerKind; j++)
+        int pairs = map.PairsPerKind ?? (int)Math.Ceiling((double)map.Width * map.Height / map.AreaPerPair!.Value);
+        for (int j = 0; j < pairs; j++)
             for (int i = 0; i < types.Length; i++)
             {
                 bool placed = false;
@@ -59,7 +67,10 @@ public sealed partial class Simulation
                         double angle = 2 * Math.PI * i / types.Length + (rng.NextDouble() - .5) * .24;
                         left = Animals[0].Position + new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * 2.35f;
                     }
-                    var right = map.Mirrored ? new Vector2(map.Width - left.X, left.Y) : Draw();
+                    if(Config.Version==3 && j==0 && i==0 && attempt==0) left=Animals[0].ToolPoint(0);
+                    var right = Config.Version >= 2 && !map.Mirrored && j == 0 && attempt < 32
+                        ? Animals[1].Position - (left - Animals[0].Position)
+                        : map.Mirrored ? new Vector2(map.Width - left.X, left.Y) : Draw();
                     if (!Free(left) || !Free(right) || Vector2.Distance(left, right) < map.Spacing) continue;
                     foreach (var pos in new[] { left, right }) Sources.Add(new(Sources.Count + 1, types[i], pos) { Quantity = map.Quantity });
                     placed = true;
@@ -74,18 +85,28 @@ public sealed partial class Simulation
         if (packet.Tick != Tick) return "wrong_tick";
         if (pending[packet.Animal] != null) return "duplicate";
         var c = packet.Action;
+        if (Mechanics!=null)
+        {
+            if(c==null || !ValidPhysical(c)) return "invalid_action";
+            pending[packet.Animal]=packet with { Action=c with { Muscles=c.Muscles?.ToArray(), Portions=c.Portions?.ToArray() } };
+            return "accepted";
+        }
+        if(c?.Muscles!=null || c?.Portions!=null || c?.Store!=null || c?.Hand!=null) return "invalid_action";
         static bool Channel(double v) => double.IsFinite(v) && Math.Abs(v) <= 1;
         if (c == null || !Channel(c.Forward) || !Channel(c.Turn) || c.Stand is < 0 or > 1 ||
             c.Axes != null && (c.Axes.Length != 13 || !c.Axes.All(Channel) || c.Forward != 0 || c.Turn != 0) ||
             !double.IsFinite(c.Amount) || c.Amount < 1e-6 || c.Amount > 64 || c.Kind == null || c.Template == null ||
-            c.Recipe == null || c.Slot == null || c.Anchor == null || c.Resource == null) return "invalid_action";
+            c.Recipe == null || c.Resource == null) return "invalid_action";
+        if (!string.IsNullOrEmpty(c.Anchor) || c.Slot is not (null or "base") || c.GroundCell != null) return "invalid_action";
         if (!Kinds.Contains(c.Kind)) return "unknown_action";
         pending[packet.Animal] = packet; return "accepted";
     }
     public void ClearInput(int animal) => pending[animal] = null;
     public void Step()
     {
+        ObjectDisposedException.ThrowIf(disposed,this);
         long start = Stopwatch.GetTimestamp();
+        if(Mechanics!=null) { StepPhysical(); Tick++; TickMs=Stopwatch.GetElapsedTime(start).TotalMilliseconds; return; }
         foreach (var a in Animals)
         {
             var packet = pending[a.Id];
@@ -125,7 +146,17 @@ public sealed partial class Simulation
         }
         int desired = direct ? c.Stand : ((c.Forward != 0 || c.Turn != 0) ? (int)(Tick / Math.Max(1, Config.Physics.Hz / 4) % 2) : a.Stand);
         a.Swing = Math.Min(1, a.Swing + Dt * a.Profile.Speed * 5);
-        if (desired != a.Stand && a.Swing >= 1 && CanPlant(a, desired)) { a.Stand = desired; a.Swing = 0; a.StanceTravel = 0; }
+        if (desired != a.Stand && a.Swing >= 1 && CanPlant(a, desired))
+        {
+            a.Stand = desired; a.Swing = 0; a.StanceTravel = 0;
+            for (int legIndex = -1; legIndex <= 1; legIndex++)
+                a.Footprints[desired, legIndex + 1] = FootTarget(a, desired, legIndex);
+        }
+        else if (a.Grounded)
+        {
+            for (int legIndex = -1; legIndex <= 1; legIndex++)
+                a.Footprints[a.Stand, legIndex + 1] ??= FootTarget(a, a.Stand, legIndex);
+        }
         int free = 1 - a.Stand;
         double stride = Math.Clamp(a.FootReach[free] + a.Axes[free * 2] * Dt * a.Profile.Speed, -.35, .35);
         double yaw = Math.Clamp(a.FootTurn[free] + a.Axes[free * 2 + 1] * Dt * a.Profile.Speed, -.3, .3);
@@ -137,7 +168,11 @@ public sealed partial class Simulation
         {
             for (int i = 0; i < 9; i++)
             {
-                if (a.Held != null && i / 3 == a.Grip && i % 3 != 2) continue;
+                if (a.Held != null && i == a.Grip * 3 + 2)
+                {
+                    MoveGripHeight(a, a.Axes[i + 4]);
+                    continue;
+                }
                 double before = a.Joints[i], after = Math.Clamp(before + a.Axes[i + 4] * a.Omega * Dt, -1, 1);
                 double portion = a.Pay(Math.Abs(after - before) * a.Force * a.Profile.Size * .025 * a.Profile.EnergyFactor / Config.Physics.Efficiency);
                 a.Joints[i] = before + (after - before) * portion;
@@ -146,7 +181,6 @@ public sealed partial class Simulation
                     if (i == 8) Strike(a, 2, 0);
                     else if (a.Held == null && !TryGrip(a, i / 3, 0)) Strike(a, i / 3, 0);
                 }
-                if (i % 3 == 2 && a.Held != null && a.Grip == i / 3 && a.Joints[i] < -.45) Release(a);
             }
         }
         double mass = a.Mass + a.Load;
@@ -177,7 +211,9 @@ public sealed partial class Simulation
         if (next.X < a.Radius || next.Y < a.Radius || next.X > Arena.Columns - a.Radius || next.Y > Arena.Rows - a.Radius ||
             Math.Abs(a.Height - other.Height) < a.Profile.Size && Vector2.Distance(next, other.Position) < a.Radius + other.Radius)
         { a.Speed = 0; next = a.Position; }
-        var old = a.Position; MoveOverTerrain(a, next, mass);
+        var old = a.Position; int oldSupport = a.SupportId;
+        MoveOverTerrain(a, next, mass);
+        if (!a.Grounded || oldSupport != a.SupportId) Array.Clear(a.Footprints);
         double distance = Vector2.Distance(old, a.Position);
         a.StanceTravel += distance + Math.Abs(spin) * Dt * a.Radius;
         a.FootReach[a.Stand] = Math.Clamp(a.FootReach[a.Stand] - distance * Math.Sign(speed) / a.Profile.Size, -.35, .35);
@@ -188,45 +224,74 @@ public sealed partial class Simulation
             a.Energy += refund; a.Spent -= refund;
         }
     }
+    private static int FootSide(int group, int leg) => ((leg == 0) == (group == 0)) ? 1 : -1;
+    private static Vector2 FootTarget(Scorpion a, int group, int leg)
+    {
+        var side = new Vector2(-a.Facing.Y, a.Facing.X);
+        return a.Position + (a.Facing * (float)(leg * .32 + a.FootReach[group]) +
+            side * (float)(FootSide(group, leg) * a.Profile.StanceHalfWidth + a.FootTurn[group] * leg)) * (float)a.Profile.Size;
+    }
+    public FootPose Foot(Scorpion a, int group, int leg)
+    {
+        if(a.Body!=null) return a.Body.Foot(group,leg,true);
+        var point = FootTarget(a, group, leg);
+        if (a.Footprints[group, leg + 1] is { } planted)
+        {
+            float t = group == a.Stand ? 0 : (float)a.Swing;
+            point = Vector2.Lerp(planted, point, t * t * (3 - 2 * t));
+        }
+        bool swinging = group != a.Stand && a.Swing is > 0 and < 1;
+        float lift = swinging ? (float)(.25 * a.Profile.Size * Math.Sin(Math.PI * a.Swing)) : 0;
+        float z = (float)a.Height;
+        float? surface = a.Grounded && Arena.IsInside((int)MathF.Floor(point.X), (int)MathF.Floor(point.Y))
+            ? Structure.FootSurface(point, z, .7f * (float)a.Profile.Size) : null;
+        return new(leg, FootSide(group, leg), group, point.X, point.Y, (surface ?? z) + lift, !swinging && surface.HasValue);
+    }
+    public IEnumerable<FootPose> Feet(Scorpion a)
+    {
+        for (int group = 0; group < 2; group++)
+            for (int leg = -1; leg <= 1; leg++) yield return Foot(a, group, leg);
+    }
     internal bool CanPlant(Scorpion a, int group)
     {
-        if (!a.Grounded) return false;
-        var side = new Vector2(-a.Facing.Y, a.Facing.X); int contacts = 0;
+        int count = 0;
         for (int leg = -1; leg <= 1; leg++)
-        {
-            int sign = ((leg == 0) == (group == 0)) ? 1 : -1;
-            var point = a.Position + (a.Facing * (float)(leg * .32 + a.FootReach[group]) + side * (float)(sign * .48 + a.FootTurn[group] * leg)) * (float)a.Profile.Size;
-            int x = (int)Math.Floor(point.X), y = (int)Math.Floor(point.Y);
-            if (!Arena.IsInside(x, y)) continue;
-            int z = (int)Math.Round(a.Height);
-            if (z == 0 || Structure.At(new(x, y, z - 1)) is { Open: false }) contacts++;
-        }
-        return contacts >= 2;
+            if (Foot(a, group, leg).Contact) count++;
+        return count >= 2;
     }
     private void MoveOverTerrain(Scorpion a, Vector2 next, double mass)
     {
         double top = 0; int support = 0; bool door = false;
-        for (int y = (int)Math.Floor(next.Y - a.Radius); y <= (int)(next.Y + a.Radius); y++)
-            for (int x = (int)Math.Floor(next.X - a.Radius); x <= (int)(next.X + a.Radius); x++)
-            {
-                double dx = next.X - Math.Clamp(next.X, x, x + 1), dy = next.Y - Math.Clamp(next.Y, y, y + 1);
-                if (dx * dx + dy * dy >= a.Radius * a.Radius) continue;
-                int k = 0, columnTop = 0;
-                while (k < 128)
+        float r = (float)a.Radius;
+        var nearby = Structure.Candidates(new(next.X-r, next.Y-r, 0), new(next.X+r, next.Y+r, 128))
+            .Where(b => b.Box.Distance(next.X, next.Y, b.Box.At.Z) < a.Radius)
+            .OrderBy(b => b.Box.At.Z).ThenBy(b => b.Id).ToArray();
+        if (nearby.Length > 0)
+        {
+            // Split the footprint at actual box edges so a small brick supports only the area it occupies.
+            var xs = nearby.SelectMany(b => new[] { b.Box.At.X, b.Box.Max.X }).Distinct().Order().ToArray();
+            var ys = nearby.SelectMany(b => new[] { b.Box.At.Y, b.Box.Max.Y }).Distinct().Order().ToArray();
+            for (int i = 1; i < xs.Length; i++)
+                for (int j = 1; j < ys.Length; j++)
                 {
-                    var b = Structure.At(new(x, y, k));
-                    if (b == null) { if (k >= a.Height + a.Profile.Size) break; k++; continue; }
-                    if (b.Box.At.Z >= a.Height + a.Profile.Size && b.Box.At.Z > columnTop) break;
-                    if (b.Product.Template == "door" && a.Height < b.Box.Top)
+                    float dx = next.X - Math.Clamp(next.X, xs[i-1], xs[i]);
+                    float dy = next.Y - Math.Clamp(next.Y, ys[j-1], ys[j]);
+                    if (dx * dx + dy * dy >= r * r) continue;
+                    float columnTop = 0;
+                    foreach (var b in nearby)
                     {
-                        if (!b.Open) door = true;
-                        if (b.Open) { k = b.Box.Top; continue; }
+                        if (b.Box.At.X >= xs[i] || b.Box.Max.X <= xs[i-1] || b.Box.At.Y >= ys[j] || b.Box.Max.Y <= ys[j-1]) continue;
+                        if (b.Box.At.Z >= a.Height + a.Profile.Size && b.Box.At.Z > columnTop) break;
+                        if (b.Product.Template == "door" && a.Height < b.Box.Top)
+                        {
+                            if (b.Open) continue;
+                            door = true;
+                        }
+                        columnTop = b.Box.Top;
+                        if (columnTop > top) { top = columnTop; support = b.Id; }
                     }
-                    columnTop = b.Box.Top;
-                    if (columnTop > top) { top = columnTop; support = b.Id; }
-                    k = b.Box.Top;
                 }
-            }
+        }
         double rise = top - a.Height;
         if (door || rise > Config.Physics.Climb0 * a.Profile.Size) { a.Speed = 0; a.Climbed = 0; return; }
         if (rise > 1e-8)

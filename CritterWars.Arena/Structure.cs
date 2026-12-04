@@ -3,22 +3,35 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-namespace CritterWars.Models;
+namespace CritterWars.World;
 
 public readonly record struct Cell(int X, int Y, int Z)
 {
     public static Cell operator +(Cell a, Cell b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
 }
-public readonly record struct Box3(Cell At, int W, int D, int H)
+// Construction coordinates use tenths of a metre. Snap after sums to keep shared faces identical.
+public readonly record struct WorldPoint(float X, float Y, float Z)
 {
-    public int Top => At.Z + H;
+    internal static float Snap(float v) => MathF.Round(v * 10) / 10;
+    internal WorldPoint Snapped() => new(Snap(X), Snap(Y), Snap(Z));
+    public static implicit operator WorldPoint(Cell c) => new(c.X, c.Y, c.Z);
+    public static WorldPoint operator +(WorldPoint a, WorldPoint b) => new(Snap(a.X + b.X), Snap(a.Y + b.Y), Snap(a.Z + b.Z));
+}
+public readonly record struct Box3(WorldPoint At, float W, float D, float H)
+{
+    private readonly WorldPoint at = At.Snapped();
+    public WorldPoint At { get => at; init => at = value.Snapped(); }
+    public float Top => WorldPoint.Snap(At.Z + H);
     [System.Text.Json.Serialization.JsonIgnore]
-    public Vector3 Center => new(At.X + W / 2f, At.Y + D / 2f, At.Z + H / 2f);
+    public Vector3 Center => new(At.X + W / 2, At.Y + D / 2, At.Z + H / 2);
+    internal Vector3 Min => new(At.X, At.Y, At.Z);
+    internal Vector3 Max => new(WorldPoint.Snap(At.X + W), WorldPoint.Snap(At.Y + D), Top);
     public IEnumerable<Cell> Cells()
     {
-        for (int z = At.Z; z < Top; z++)
-            for (int y = At.Y; y < At.Y + D; y++)
-                for (int x = At.X; x < At.X + W; x++) yield return new(x, y, z);
+        var max = Max;
+        for (int z = (int)MathF.Floor(At.Z); z < max.Z; z++)
+            for (int y = (int)MathF.Floor(At.Y); y < max.Y; y++)
+                for (int x = (int)MathF.Floor(At.X); x < max.X; x++) yield return new(x, y, z);
     }
     public double Distance(double x, double y, double z)
     {
@@ -32,6 +45,20 @@ public sealed class Block(int id, Product product, Box3 box, int owner)
     public Product Product { get; } = product;
     public Box3 Box = box;
     public int Owner = owner;
+    public SolidPose? PhysicalPose { get; internal set; }
+    internal BepuPhysics.BodyHandle Handle;
+    public PartOrientation Orientation = PartOrientation.Identity;
+    internal void Turn(int axis)
+    {
+        Box = axis switch
+        {
+            1 => Box with { D = Box.H, H = Box.D },
+            2 => Box with { W = Box.H, H = Box.W },
+            3 => Box with { W = Box.D, D = Box.W },
+            _ => throw new ArgumentOutOfRangeException(nameof(axis))
+        };
+        Orientation = Orientation.Turn(axis);
+    }
     public bool Open, Loose;
     public double Damage, Load, Stress, FallSpeed, FallDistance;
 }
@@ -41,8 +68,10 @@ public record Face(int A, int B, int Axis, double Area, Vector3 Center, Vector3 
 }
 public sealed class Structure(Definitions config)
 {
-    private static readonly Cell[] Directions = [new(1, 0, 0), new(-1, 0, 0), new(0, 1, 0), new(0, -1, 0), new(0, 0, 1), new(0, 0, -1)];
-    private readonly Dictionary<Cell, int> grid = [];
+    internal RigidMechanics? Mechanics;
+    private readonly Dictionary<Cell, HashSet<int>> grid = [];
+    private int highestBucket;
+    private readonly float movementStep = config.Templates.Values.Any(shape => shape.HasFraction) ? .1f : 1f;
     private readonly Dictionary<(int, int), Face> bonds = [];
     private readonly Dictionary<int, SortedDictionary<int, Face>> geometry = [];
     private readonly SortedSet<int> changed = [];
@@ -64,37 +93,103 @@ public sealed class Structure(Definitions config)
     public long Revision { get; private set; }
     public string LastFailure { get; private set; } = "";
     public Action<Block>? Fractured;
+    internal Action<Block>? Removing;
     // Open doors retain their lintel and structural connections.
-    public Block? At(Cell c) => grid.TryGetValue(c, out int id) ? Blocks[id] : null;
-    public bool Fits(Box3 box) => box.At.X >= 0 && box.At.Y >= 0 && box.At.Z >= 0 && box.Top <= 128 &&
-        box.At.X + box.W <= config.Map.Width && box.At.Y + box.D <= config.Map.Height && box.Cells().All(c => !grid.ContainsKey(c));
+    public Block? At(WorldPoint p)
+    {
+        Cell bucket = new((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y), (int)MathF.Floor(p.Z));
+        if (!grid.TryGetValue(bucket, out var ids)) return null;
+        foreach (int id in ids)
+        {
+            var b = Blocks[id]; var lo = b.Box.At; var hi = b.Box.Max;
+            if (p.X >= lo.X && p.X < hi.X && p.Y >= lo.Y && p.Y < hi.Y && p.Z >= lo.Z && p.Z < hi.Z) return b;
+        }
+        return null;
+    }
+    internal float? FootSurface(Vector2 point, float height, float reach)
+    {
+        // Follow solid material upward from the leg's reference plane. A roof above an
+        // open passage is not a landing surface for a foot walking underneath it.
+        float z = height;
+        while (At(new(point.X, point.Y, z + .001f)) is { Open: false } solid)
+        {
+            z = solid.Box.Top;
+            if (z > height + reach) return null;
+        }
+        if (z > height || height == 0) return z;
+        if (At(new(point.X, point.Y, height - .001f)) is { Open: false } support && support.Box.Top == height)
+            return height;
+
+        float? highest = height <= reach ? 0f : null;
+        for (int k = Math.Max(0, (int)MathF.Floor(height - reach)); k <= (int)MathF.Floor(height); k++)
+        {
+            if (!grid.TryGetValue(new((int)MathF.Floor(point.X), (int)MathF.Floor(point.Y), k), out var ids)) continue;
+            foreach (int id in ids)
+            {
+                var b = Blocks[id]; var box = b.Box;
+                if (!b.Open && box.Top <= height && box.Top >= height - reach &&
+                    point.X >= box.At.X && point.X < box.Max.X && point.Y >= box.At.Y && point.Y < box.Max.Y)
+                    highest = Math.Max(highest ?? 0, box.Top);
+            }
+        }
+        return highest;
+    }
+
+    internal IEnumerable<Block> Candidates(Vector3 lo, Vector3 hi)
+    {
+        if (grid.Count == 0) return [];
+        var ids = new SortedSet<int>();
+        for (int z = Math.Max(0, (int)MathF.Floor(lo.Z)); z <= Math.Min(highestBucket, (int)MathF.Floor(hi.Z)); z++)
+            for (int y = Math.Max(0, (int)MathF.Floor(lo.Y)); y <= Math.Min(config.Map.Height - 1, (int)MathF.Floor(hi.Y)); y++)
+                for (int x = Math.Max(0, (int)MathF.Floor(lo.X)); x <= Math.Min(config.Map.Width - 1, (int)MathF.Floor(hi.X)); x++)
+                    if (grid.TryGetValue(new(x, y, z), out var bucket)) ids.UnionWith(bucket);
+        return ids.Select(id => Blocks[id]);
+    }
     public IEnumerable<Block> Nearby(double x, double y, double z, double radius)
     {
-        var ids = new SortedSet<int>();
-        for (int k = Math.Max(0, (int)Math.Floor(z - radius)); k <= Math.Min(127, (int)(z + radius)); k++)
-            for (int j = Math.Max(0, (int)Math.Floor(y - radius)); j <= Math.Min(config.Map.Height - 1, (int)(y + radius)); j++)
-                for (int i = Math.Max(0, (int)Math.Floor(x - radius)); i <= Math.Min(config.Map.Width - 1, (int)(x + radius)); i++)
-                    if (grid.TryGetValue(new(i, j, k), out int id)) ids.Add(id);
-        return ids.Select(id => Blocks[id]);
+        Vector3 p = new((float)x, (float)y, (float)z), r = new((float)radius);
+        return Candidates(p - r, p + r);
+    }
+    public bool Fits(Box3 box)
+    {
+        if (box.At.X < 0 || box.At.Y < 0 || box.At.Z < 0 || box.Top > 128 ||
+            box.Max.X > config.Map.Width || box.Max.Y > config.Map.Height) return false;
+        foreach (var b in Candidates(box.Min, box.Max))
+        {
+            var span = Vector3.Min(b.Box.Max, box.Max) - Vector3.Max(b.Box.Min, box.Min);
+            if (span.X > 0 && span.Y > 0 && span.Z > 0) return false;
+        }
+        return true;
     }
     public List<Face> Faces(Box3 box, int id = 0)
     {
-        var others = new SortedSet<int>();
-        foreach (var cell in box.Cells())
-            foreach (var delta in Directions)
-                if (grid.TryGetValue(cell + delta, out var n) && n != id) others.Add(n);
         var faces = new List<Face>();
-        foreach (int n in others)
+        foreach (var b in Candidates(box.Min - new Vector3(.001f), box.Max))
         {
-            var b = Blocks[n].Box;
-            var lo = Vector3.Max(new(box.At.X, box.At.Y, box.At.Z), new(b.At.X, b.At.Y, b.At.Z));
-            var hi = Vector3.Min(new(box.At.X + box.W, box.At.Y + box.D, box.Top), new(b.At.X + b.W, b.At.Y + b.D, b.Top));
+            if (b.Id == id) continue;
+            var lo = Vector3.Max(box.Min, b.Box.Min);
+            var hi = Vector3.Min(box.Max, b.Box.Max);
             var d = hi - lo;
-            int axis = d.X == 0 ? 0 : d.Y == 0 ? 1 : 2;
+            if (d.X < 0 || d.Y < 0 || d.Z < 0) continue;
+            int axis = d.X == 0 ? 0 : d.Y == 0 ? 1 : d.Z == 0 ? 2 : -1;
+            if (axis < 0) continue;
             double area = axis == 0 ? d.Y * d.Z : axis == 1 ? d.X * d.Z : d.X * d.Y;
-            if (area > 0) faces.Add(new(id, n, axis, area, (lo + hi) / 2, d));
+            if (area > 0) faces.Add(new(id, b.Id, axis, area, (lo + hi) / 2, d));
         }
         return faces;
+    }
+    private void IndexBox(Block b, bool insert)
+    {
+        foreach (var cell in b.Box.Cells())
+        {
+            if (insert)
+            {
+                if (!grid.TryGetValue(cell, out var bucket)) grid[cell] = bucket = [];
+                bucket.Add(b.Id);
+                highestBucket = Math.Max(highestBucket, cell.Z);
+            }
+            else if (grid[cell].Remove(b.Id) && grid[cell].Count == 0) grid.Remove(cell);
+        }
     }
     private static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
     private void IndexFaces(Block b, bool built)
@@ -121,33 +216,71 @@ public sealed class Structure(Definitions config)
             throw new ArgumentException("Körpermaße passen nicht zur Bauteilvorlage.");
         if (!Fits(box)) throw new InvalidOperationException("occupied");
         var b = new Block(sequence++, p, box, owner) { Loose = !built };
+        if(Mechanics!=null && !Mechanics.Fits(new(box.Center,Quaternion.Identity,new(box.W,box.D,box.H))))
+            throw new InvalidOperationException("occupied");
         Insert(b, built);
+        // Level, floor-supported scenery starts in equilibrium. Contact wakes it normally.
+        if(Mechanics!=null && box.At.Z==0 && Mechanics.Chassis.All(h=>Vector3.DistanceSquared(Mechanics.Engine.Bodies[h].Pose.Position,box.Center)>25))
+        { var solid=Mechanics.Engine.Bodies[b.Handle]; solid.Awake=false; }
         return b;
     }
-    public void PutDown(Block b, Box3 box)
+    internal Block NewWorkpiece(Product p, int owner) => new(sequence++, p, new(default, p.Shape.X, p.Shape.Y, p.Shape.Z), owner);
+    public void PutDown(Block b, Box3 box, bool built = false)
     {
         if (!Fits(box)) throw new InvalidOperationException("occupied");
-        b.Box = box; b.Loose = true; b.FallDistance = b.FallSpeed = 0;
-        Insert(b, false);
+        b.Box = box; b.Loose = !built; b.FallDistance = b.FallSpeed = 0;
+        Insert(b, built);
     }
     private void Insert(Block b, bool built)
     {
         Blocks.Add(b.Id, b);
         Revision++;
-        IndexFaces(b, built);
-        foreach (var c in b.Box.Cells()) grid.Add(c, b.Id);
+        if(Mechanics!=null)
+        {
+            var pose=b.PhysicalPose??new SolidPose(b.Box.Center,Quaternion.Identity,new(b.Box.W,b.Box.D,b.Box.H));
+            b.PhysicalPose=pose; b.Handle=Mechanics.Body(pose,(float)b.Product.Mass,(float)b.Product.Friction);
+            Mechanics.Blocks.Add(b.Handle.Value,b); b.Loose=true;
+        }
+        else IndexFaces(b, built);
+        IndexBox(b, true);
         Dirty = true;
     }
-    public bool Covered(Block b) => b.Box.Cells().Any(c => c.Z == b.Box.Top - 1 && At(c + new Cell(0, 0, 1)) != null);
+    internal void Spawn(Block b,SolidPose pose)
+    {
+        b.PhysicalPose=pose; b.Box=Bounds(pose); Insert(b,false);
+    }
+    internal static Box3 Bounds(SolidPose p)
+    {
+        var half=(Vector3.Abs(Vector3.Transform(Vector3.UnitX,p.Rotation))*p.Size.X+
+            Vector3.Abs(Vector3.Transform(Vector3.UnitY,p.Rotation))*p.Size.Y+
+            Vector3.Abs(Vector3.Transform(Vector3.UnitZ,p.Rotation))*p.Size.Z)*.5f;
+        var lo=p.Center-half;
+        return new(new(lo.X,lo.Y,lo.Z),half.X*2,half.Y*2,half.Z*2);
+    }
+    internal void ReadPhysical()
+    {
+        Dirty=false; Contacts=Mechanics!.Contacts.Count; EvaluatedContacts=Contacts;
+        foreach(var b in Blocks.Values)
+        {
+            var pose=Mechanics!.Pose(b.Handle);
+            if(b.PhysicalPose==pose) continue;
+            var bounds=Bounds(pose);
+            if(b.Box!=bounds) { IndexBox(b,false); b.Box=bounds; IndexBox(b,true); }
+            b.PhysicalPose=pose; Revision++;
+        }
+    }
+    public bool Covered(Block b) => Mechanics!=null ? Nearby(b.Box.Center.X,b.Box.Center.Y,b.Box.Top,.1).Any(n=>n!=b && n.Box.At.Z>=b.Box.Top-.05f) : geometry[b.Id].Values.Any(f => f.Axis == 2 && f.Center.Z == b.Box.Top);
     private void Unlink(int id)
     {
         foreach (var n in geometry[id].Keys) bonds.Remove(Key(id, n));
     }
     public void Remove(Block b)
     {
-        ForgetFaces(b); contactCounts.Remove(b.Id); changed.Remove(b.Id);
+        Removing?.Invoke(b);
+        if(Mechanics==null) ForgetFaces(b); else Mechanics.Remove(b.Handle);
+        contactCounts.Remove(b.Id); changed.Remove(b.Id);
         Revision++;
-        foreach (var c in b.Box.Cells()) grid.Remove(c);
+        IndexBox(b, false);
         Blocks.Remove(b.Id); falling.Remove(b.Id); pushes.Remove(b.Id); payload.Remove(b.Id); travel.Remove(b.Id);
         Dirty = true;
     }
@@ -155,6 +288,11 @@ public sealed class Structure(Definitions config)
     {
         LastFailure = $"{b.Id} · {why}";
         Remove(b); Fractured?.Invoke(b);
+    }
+    internal void ToggleDoor(Block door)
+    {
+        door.Open = !door.Open;
+        Revision++;
     }
     public void SetLoad(int id, double force)
     {
@@ -167,6 +305,7 @@ public sealed class Structure(Definitions config)
         double pressure = force / area;
         b.Damage += Math.Max(0, pressure / b.Product.Strength - 1) * Math.Min(1, pressure / b.Product.Hardness) * duration;
         if (b.Damage >= 1) { Break(b, "lokaler Bruch"); return; }
+        if(Mechanics!=null) return;
         pushes[b.Id] = pushes.GetValueOrDefault(b.Id) + new Vector3(direction * (float)force, 0);
         changed.Add(b.Id); Dirty = true;
     }
@@ -174,6 +313,7 @@ public sealed class Structure(Definitions config)
     private record Edge(int Other, Face Face, bool Bonded);
     public void Step(double dt)
     {
+        if(Mechanics!=null) return;
         TickIterations = EvaluatedContacts = 0;
         IntegrateFalls(dt);
         if (!Dirty) return;
@@ -369,17 +509,17 @@ public sealed class Structure(Definitions config)
         if (side <= resistance) return false;
         // Accumulate sub-grid displacement over finite impulses.
         travel[b.Id] = travel.GetValueOrDefault(b.Id) + (tip ? 1 : Math.Max(0, side - resistance) / Math.Max(b.Product.Mass, .001) / config.Physics.Hz);
-        if (travel[b.Id] < 1) return false;
+        if (travel[b.Id] < movementStep) return false;
         travel[b.Id] = 0;
         return Shift(b, f.X + moment.Y, f.Y - moment.X);
     }
     private bool Shift(Block b, double x, double y)
     {
-        var offset = Math.Abs(x) > Math.Abs(y) ? new Cell(Math.Sign(x), 0, 0) : new Cell(0, Math.Sign(y), 0);
+        var offset = Math.Abs(x) > Math.Abs(y) ? new WorldPoint(Math.Sign(x) * movementStep, 0, 0) : new WorldPoint(0, Math.Sign(y) * movementStep, 0);
         if (offset == default) return false;
         return MoveLoose(b, offset);
     }
-    private bool MoveLoose(Block b, Cell offset)
+    private bool MoveLoose(Block b, WorldPoint offset)
     {
         return MoveLoose(b, b.Box with { At = b.Box.At + offset });
     }
@@ -388,18 +528,20 @@ public sealed class Structure(Definitions config)
         var box = b.Box;
         if (x == 0 && y == 0) return false;
         bool alongX = Math.Abs(x) > Math.Abs(y);
-        var next = alongX ? new Box3(box.At + new Cell(x > 0 ? box.W : -box.H, 0, 0), box.H, box.D, box.W) :
-            new Box3(box.At + new Cell(0, y > 0 ? box.D : -box.H, 0), box.W, box.H, box.D);
+        var next = alongX ? new Box3(box.At + new WorldPoint(x > 0 ? box.W : -box.H, 0, 0), box.H, box.D, box.W) :
+            new Box3(box.At + new WorldPoint(0, y > 0 ? box.D : -box.H, 0), box.W, box.H, box.D);
         if (!MoveLoose(b, next)) return false;
+        int axis = alongX ? 2 : 1;
+        int turns = (alongX ? x > 0 : y < 0) ? 1 : 3;
+        for (int i = 0; i < turns; i++) b.Orientation = b.Orientation.Turn(axis);
         LastFailure = $"{b.Id} · gekippt"; return true;
     }
     private bool MoveLoose(Block b, Box3 next)
     {
-        var before = b.Box;
-        foreach (var c in before.Cells()) grid.Remove(c);
+        IndexBox(b, false);
         bool ok = Fits(next);
         if (ok) { ForgetFaces(b); b.Box = next; b.Loose = true; IndexFaces(b, false); pushes.Remove(b.Id); Revision++; Dirty = true; LastFailure = $"{b.Id} · verlagert"; }
-        foreach (var c in b.Box.Cells()) grid.Add(c, b.Id);
+        IndexBox(b, true);
         return ok;
     }
     private void IntegrateFalls(double dt)
@@ -407,10 +549,12 @@ public sealed class Structure(Definitions config)
         foreach (var id in falling.OrderBy(i => Blocks[i].Box.At.Z).ThenBy(i => i).ToArray())
         {
             var b = Blocks[id]; b.FallSpeed += config.Physics.Gravity * dt; b.FallDistance += b.FallSpeed * dt;
-            while (b.FallDistance >= 1)
+            // A carried part may be released between whole-metre layers on any map.
+            float fallStep = .1f;
+            while (b.FallDistance >= fallStep)
             {
-                if (!MoveLoose(b, new Cell(0, 0, -1))) { b.FallDistance = b.FallSpeed = 0; falling.Remove(id); changed.Add(id); Dirty = true; break; }
-                b.FallDistance--;
+                if (!MoveLoose(b, new WorldPoint(0, 0, -fallStep))) { b.FallDistance = b.FallSpeed = 0; falling.Remove(id); changed.Add(id); Dirty = true; break; }
+                b.FallDistance -= fallStep;
                 if (b.Box.At.Z == 0) { b.FallSpeed = b.FallDistance = 0; falling.Remove(id); break; }
             }
         }

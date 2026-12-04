@@ -21,9 +21,19 @@
       </StackPanel>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="*,340" ColumnSpacing="16">
-      <Grid RowDefinitions="*,Auto" RowSpacing="6">
-        <Border Background="#101718" CornerRadius="6" ClipToBounds="True"><c:ArenaView Name="ArenaControl"/></Border>
-        <WrapPanel Grid.Row="1" Name="SourceLegend"/>
+      <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="6">
+        <WrapPanel><Button Name="FitButton" Content="Gesamte Arena anzeigen"/><Button Name="CenterButton" Content="Skorpion zentrieren"/>
+          <CheckBox Name="ShowGrid" Content="Raster" IsChecked="True" Margin="6,0"/><CheckBox Name="HideRoofs" Content="Dächer ausblenden" Margin="6,0"/>
+          <CheckBox Name="EyeToggle" Content="Augenansichten" Margin="6,0"/></WrapPanel>
+        <Border Grid.Row="1" Background="#101718" CornerRadius="6" ClipToBounds="True"><c:ArenaView Name="ArenaControl"/></Border>
+        <WrapPanel Grid.Row="2" Name="SourceLegend"/>
+        <StackPanel Grid.Row="3" Name="EyePanel" IsVisible="False">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <StackPanel><TextBlock Text="Linkes Auge"/><Image Name="LeftImage" Height="140" Stretch="Uniform"/></StackPanel>
+            <StackPanel Grid.Column="1"><TextBlock Text="Rechtes Auge"/><Image Name="RightImage" Height="140" Stretch="Uniform"/></StackPanel>
+          </Grid>
+          <TextBlock Name="EyeStamp" HorizontalAlignment="Center" Foreground="#B6C7BB"/>
+        </StackPanel>
       </Grid>
       <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,9,10">
@@ -38,14 +48,20 @@
           <TextBlock Name="EmptyReachLabel" Text="Keine Quelle in Greifreichweite." Foreground="#B6C7BB"/>
           <StackPanel Name="ReachRows" Spacing="3"/>
           <TextBlock Classes="section" Text="Inventar und Lager"/>
+          <StackPanel Name="BodySelectors" Spacing="4" IsVisible="False">
+            <WrapPanel><ComboBox Name="HandSelect"/><ComboBox Name="StoreSelect"/></WrapPanel>
+            <TextBox Name="MixInput" PlaceholderText="Freies Gemisch: Mengen aus Lager 0, 1, 2, 3" ToolTip.Tip="Vier Mengen durch Leerzeichen trennen. Leer verwendet das gewählte Rezept."/>
+          </StackPanel>
           <ComboBox Name="StockSelect" PlaceholderText="Kein Vorrat verfügbar"/>
           <WrapPanel Name="HarvestButtons"><Button Name="EatButton" Tag="eat" Content="Essen"/></WrapPanel>
           <TextBlock Name="MealLabel" Foreground="#B6C7BB"/>
           <TextBlock Name="SourceLabel" Foreground="#B6C7BB"/>
           <TextBlock Classes="section" Text="Werkstatt und Bau"/>
-          <WrapPanel><ComboBox Name="TemplateSelect"/><ComboBox Name="RecipeSelect"/><ComboBox Name="SlotSelect" MinWidth="68"/></WrapPanel>
+          <WrapPanel><ComboBox Name="TemplateSelect"/><ComboBox Name="RecipeSelect"/></WrapPanel>
           <TextBlock Name="RecipeLabel"/><TextBlock Name="PlaceLabel" Foreground="#A7D5B6"/>
           <WrapPanel Name="BuildButtons"/>
+          <WrapPanel Name="TurnButtons"/>
+          <TextBlock Name="GripHint" Text="Getragenes Teil: Q/E schwenken, R/F aus- und einfahren, T/G heben und senken. Zum Stapeln T halten, bis die Klaue an der Oberkante anhält. Für weitere Höhe loslassen und erneut drücken. Umschalt für Feinschritte."/>
           <ProgressBar Name="WorkBar" Height="5" Margin="0,6" Maximum="1"/>
           <TextBlock Name="StatusLabel"/>
           <TextBlock Classes="section" Text="Greifer und Stachel"/>
@@ -53,12 +69,27 @@
           <Expander Header="Aktoren testen"><StackPanel>
             <ComboBox Name="AxisSelect"/><TextBlock Text="J / K halten für − / +, L wechselt die Standgruppe."/>
             <TextBlock Name="JointLabel"/>
+            <StackPanel Name="TouchPanel">
+              <TextBlock Classes="section" Text="Tastzonen"/>
+              <ComboBox Name="TouchSelect"/>
+              <TextBlock Name="TouchLabel"/>
+              <TextBlock Name="TouchSummary" Foreground="#B6C7BB"/>
+            </StackPanel>
           </StackPanel></Expander>
-          <CheckBox Name="Overlay" Content="Kontakte und Belastung"/>
+          <CheckBox Name="Overlay" Content="Kontakte und Baulasten" ToolTip.Tip="Gold markiert berührte Hautzonen. Grün markiert tragende Füße."/>
+          <Expander Name="EyeOptions" Header="Augenkameras einstellen"><StackPanel Spacing="4">
+            <TextBlock Text="Auflösung pro Auge"/><ComboBox Name="EyeResolution"/>
+            <TextBlock Text="Horizontales Sichtfeld (°)"/><NumericUpDown Name="EyeFov" Minimum="35" Maximum="135" Value="90"/>
+            <TextBlock Text="Bildpaare pro Sekunde"/><NumericUpDown Name="EyeRate" Minimum="1" Maximum="30" Value="10"/>
+            <TextBlock Text="Augenabstand (m bei Größe 1)"/><NumericUpDown Name="EyeSeparation" Minimum="0.04" Maximum="0.21" Increment="0.002" Value="0.122"/>
+            <TextBlock Text="Vorversatz ab Rumpfmitte (m)"/><NumericUpDown Name="EyeForward" Minimum="0.36" Maximum="0.48" Increment="0.005" Value="0.397"/>
+            <TextBlock Text="Höhe über Rumpfmitte (m)"/><NumericUpDown Name="EyeHeight" Minimum="0.185" Maximum="0.24" Increment="0.005" Value="0.185"/>
+            <TextBlock Text="Blicksenkung (°)"/><NumericUpDown Name="EyePitch" Minimum="-20" Maximum="40" Value="8"/>
+          </StackPanel></Expander>
           <TextBlock Name="MetricsLabel" Foreground="#B6C7BB"/>
         </StackPanel>
       </ScrollViewer>
     </Grid>
-    <TextBlock Grid.Row="2" Foreground="#B6C7BB" Text="W/S oder ↑/↓ laufen · A/D oder ←/→ drehen · Tab wechselt Tier · Klick wählt Bauziel · Leertaste Pause · Esc bricht ab · Norden ↑"/>
+    <TextBlock Grid.Row="2" Foreground="#B6C7BB" Text="W/S oder ↑/↓ laufen · A/D oder ←/→ drehen · Tab wechselt Tier · Klick wählt Ziel · Leertaste Pause · Esc bricht ab · Mausrad zoomt · Mitteltaste zieht"/>
   </Grid>
 </Window>

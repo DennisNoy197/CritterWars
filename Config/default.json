@@ -1,9 +1,22 @@
 {
-  "version": 1,
+  "version": 3,
+  "body": {
+    "volumes": [4, 4, 4, 4],
+    "scents": {
+      "lehm": [0, 0, 0, 0.55, 0.35, 0.65, 0, 0],
+      "basalt": [0, 0, 0, 0, 0.95, 0, 0, 0.10],
+      "korund": [0, 0, 0, 0, 0.72, 0.40, 0, 0],
+      "beere": [0.9, 0.15, 0, 0.65, 0, 0, 0, 0],
+      "kern": [0.15, 0.3, 0.85, 0, 0, 0, 0, 0]
+    },
+    "contacts": { "positionFraction": 0.15, "angleDegrees": 10, "relativeSpeed": 0.18, "compliance": 0.025, "gripForce": 18, "minimumSubsteps": 4, "touchReferenceForce": 10 },
+    "digestibleFraction": 0.85,
+    "excretionRate": 0.15
+  },
   "map": {
-    "width": 34,
-    "height": 22,
-    "pairsPerKind": 3,
+    "width": 128,
+    "height": 128,
+    "areaPerPair": 1024,
     "quantity": 65,
     "spacing": 1.55,
     "mirrored": true
@@ -31,8 +44,8 @@
     "radius0": 0.39,
     "step0": 2.35,
     "climb0": 3.55,
-    "energyMax": 240,
-    "gutMax": 100,
+    "energyMax": 8000,
+    "gutMax": 8500,
     "capacity": 16,
     "sight": 13,
     "visibilityScale": 4,
@@ -84,8 +97,8 @@
     "beere": {
       "name": "Saftbeere",
       "color": "#E96568",
-      "energy": 60,
-      "release": 24,
+      "energy": 7200,
+      "release": 100,
       "mass": 0.25,
       "volume": 0.5,
       "harvest": 2
@@ -93,8 +106,8 @@
     "kern": {
       "name": "Ölkern",
       "color": "#D9BF57",
-      "energy": 60,
-      "release": 4,
+      "energy": 7200,
+      "release": 60,
       "mass": 0.35,
       "volume": 0.45,
       "harvest": 3
@@ -106,14 +119,18 @@
       "muscle": 1,
       "armor": 1,
       "speed": 1,
-      "energyFactor": 1
+      "energyFactor": 1,
+      "initialRetraction": 0.95,
+      "stanceHalfWidth": 0.76
     },
     "robust": {
       "size": 1.1,
       "muscle": 1.25,
       "armor": 1.35,
       "speed": 0.88,
-      "energyFactor": 1.05
+      "energyFactor": 1.05,
+      "initialRetraction": 0.95,
+      "stanceHalfWidth": 0.76
     }
   },
   "players": [
@@ -122,9 +139,9 @@
   ],
   "templates": {
     "brick": {
-      "x": 2,
-      "y": 1,
-      "z": 1
+      "x": 1.2,
+      "y": 0.6,
+      "z": 0.6
     },
     "door": {
       "x": 1,

@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using CritterWars.Bridge;
-using CritterWars.Models;
+using CritterWars.World;
 
 namespace CritterWars;
 
@@ -13,6 +13,7 @@ sealed class Program
 {
     internal static string? ConfigPath;
     internal static bool UiCheck;
+    internal static string? CheckImages;
     internal static TextWriter? Recording;
     internal static int Seed = 1, Port = 45671;
     [STAThread]
@@ -26,13 +27,16 @@ sealed class Program
             }
             ConfigPath = Option("--config"); Seed = int.Parse(Option("--seed") ?? "1"); Port = int.Parse(Option("--port") ?? "45671");
             if (args.Contains("--check")) return Checks.Scenarios.Run();
+            if (args.Contains("--benchmark-eyes")) return Checks.Scenarios.BenchmarkEyes();
+            if (args.Contains("--benchmark-3d")) return Checks.Scenarios.Benchmark3D();
             if (args.Contains("--benchmark")) return Checks.Scenarios.Benchmark();
             if (Option("--replay") is { } replay) return Checks.Scenarios.Replay(replay);
             UiCheck = args.Contains("--ui-check");
+            if (UiCheck) CheckImages = Option("--check-images");
             using var log = Option("--record") is { } file ? new StreamWriter(new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true } : null;
             Recording = log;
             if (!args.Contains("--headless")) return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-            var world = new Simulation(Definitions.Load(ConfigPath), Seed);
+            using var world = new Simulation(ConfigurationFile.Load(ConfigPath), Seed);
             bool sync = args.Contains("--sync");
             int players = int.Parse(Option("--controllers") ?? "1");
             if (players is < 1 or > 2) throw new ArgumentException("--controllers erwartet 1 oder 2");

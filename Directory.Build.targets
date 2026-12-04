@@ -1,0 +1,9 @@
+<Project>
+  <Target Name="ExcludeSixLabors" BeforeTargets="ResolvePackageAssets" Condition="Exists('$(ProjectAssetsFile)')">
+    <PropertyGroup>
+      <_CritterPackageGraph>$([System.IO.File]::ReadAllText('$(ProjectAssetsFile)'))</_CritterPackageGraph>
+      <_CritterHasSixLabors>$([System.Text.RegularExpressions.Regex]::IsMatch($(_CritterPackageGraph), '(?im)^\s*&quot;SixLabors(?:\.[^&quot;/]+)?/[^&quot;]+&quot;\s*:'))</_CritterHasSixLabors>
+    </PropertyGroup>
+    <Error Condition="'$(_CritterHasSixLabors)' == 'True'" Text="SixLabors-Pakete sind in CritterWars ausgeschlossen. Bitte die direkte oder transitive NuGet-Referenz entfernen." />
+  </Target>
+</Project>
